@@ -131,7 +131,8 @@ The central and most dangerous resource; it gets the most careful design.
 |---|---|---|
 | `product_id`, `location` | order parameters, readable back from `GET /server` | **replace** (cancel + order) |
 | `server_name` | updatable | in-place rename |
-| `dist`, `authorized_keys` | OS installation parameters | **in-place reinstall** |
+| `dist` | OS installation parameter | **in-place reinstall** |
+| `authorized_keys` | used on order and reinstall only | stored, no API call; applied on the next reinstall |
 | `addons` | order-only | ignored after create |
 | `password` | order-only, sensitive | ignored for now (see backlog) |
 | `cancellation_date`, `reserve_location` | used on destroy only | stored, no API call |
