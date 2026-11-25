@@ -131,12 +131,14 @@ The central and most dangerous resource; it gets the most careful design.
 |---|---|---|
 | `product_id`, `location` | order parameters, readable back from `GET /server` | **replace** (cancel + order) |
 | `server_name` | updatable | in-place rename |
-| `dist`, `lang`, `authorized_keys` | OS installation parameters | **in-place reinstall** |
+| `dist`, `authorized_keys` | OS installation parameters | **in-place reinstall** |
 | `addons` | order-only | ignored after create |
 | `password` | order-only, sensitive | ignored for now (see backlog) |
 | `cancellation_date`, `reserve_location` | used on destroy only | stored, no API call |
 | `server_number`, `server_ip`, `server_ipv6_net`, `transaction_id`, `host_keys` | computed | — |
 
+- `lang` is not exposed: Linux images offer only `en`, which the client always sends.
+  Add an optional attribute only if a real choice ever appears.
 - Ordering is resumable: the transaction ID is persisted in state as soon as the order is
   accepted, so an interrupted apply resumes waiting instead of ordering a second server.
 - Provisioning may take from minutes to days: create / reinstall timeouts are configurable.
