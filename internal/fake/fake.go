@@ -20,10 +20,22 @@ type Fake struct {
 	handler http.Handler
 }
 
+// Option configures a new fake.
+type Option func(*options)
+
+type options struct {
+	servers []Server
+}
+
 // New returns a fake that reports spec violations to onViolation; tests pass t.Errorf.
-func New(ctx context.Context, onViolation func(error)) (*Fake, error) {
+func New(ctx context.Context, onViolation func(error), opts ...Option) (*Fake, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	mux := http.NewServeMux()
 	registerKeys(mux)
+	registerServers(mux, o.servers)
 	validated, err := api.NewValidator(ctx, mux, onViolation)
 	if err != nil {
 		return nil, err
@@ -33,9 +45,9 @@ func New(ctx context.Context, onViolation func(error)) (*Fake, error) {
 
 // Start serves a new fake until the end of the test and returns its URL.
 // Spec violations fail the test.
-func Start(t testing.TB) string {
+func Start(t testing.TB, opts ...Option) string {
 	t.Helper()
-	f, err := New(t.Context(), func(err error) { t.Errorf("fake Robot API: %v", err) })
+	f, err := New(t.Context(), func(err error) { t.Errorf("fake Robot API: %v", err) }, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
