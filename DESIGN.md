@@ -87,13 +87,25 @@ the docs differ from reality — consult it when writing the spec.
 
 ## Testing strategy
 
-- `api/openapi.yaml` is the source of truth for the fake. Every request the fake receives and
-  every response it returns is validated against the spec, so the fake cannot silently drift.
-- The fake is stateful (in-memory) so that acceptance tests exercise real CRUD sequences,
-  including async transitions (`in process` → `ready`) and error injection (rate limits, 503).
+- `api/openapi.yaml` (OpenAPI 3.1: Robot returns `null` almost everywhere) is the source of truth
+  for the fake. It is embedded by the `api` package and grows endpoint by endpoint.
+- Every request the fake receives and every response it returns is validated against the spec
+  (`kin-openapi`), so the fake cannot silently drift:
+  - an invalid request is a client bug: the fake answers like Robot (`400 INVALID_INPUT`) and
+    reports a violation that fails the test;
+  - an invalid response is a fake bug: reported as a violation.
+- Robot forms are PHP-style (`key[]=a`, `rules[input][0][name]=ssh`), which `kin-openapi` cannot
+  decode; the fake registers its own decoder, so the spec describes request bodies as plain
+  nested objects (`authorized_key: [string]`, `rules: {input: [...]}`).
+- The fake is stateful (in-memory) so that acceptance tests exercise real CRUD sequences.
+  Async transitions (`in process` → `ready`) advance by the number of reads, not by timers.
+  A generic store is extracted when the second resource needs one.
+- No fault injection in the fake until an acceptance test needs it: client unit tests cover
+  rate limits and maintenance.
 - Acceptance tests start the fake in-process and point the provider at it via `endpoint`.
 - Smoke tests against the real API cover only server-independent resources
-  (SSH keys, vSwitches) and server ordering (standard and auction) with `test=true`.
+  (SSH keys, vSwitches) and server ordering (standard and auction) with `test=true`, and
+  validate the real responses against the spec, so the spec cannot drift from reality either.
 
 ## Provider configuration
 
@@ -273,6 +285,7 @@ Keys are never uploaded implicitly.
 
 - Auction lot auto-selection by a filter (datacenter, CPU, RAM, disks, max price).
 - Terraform actions for reset / rescue.
+- Standalone fake server binary (`cmd/hrobot-fake`) for manual `terraform apply` runs.
 - Detect OS reinstalls done through Robot: compare the host key of `GET /boot/{n}/linux/last`
   with the one of our installation and clear `os` in state on mismatch (then the import rule
   applies). Manual `installimage` from rescue stays undetectable.
