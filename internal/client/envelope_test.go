@@ -9,18 +9,21 @@ import (
 	"net/url"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type item struct {
 	Name string `json:"name"`
 }
 
-// newTestClient returns a client talking to handler.
+// newTestClient returns a client talking to handler, with millisecond retry delays.
 func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return New(Config{Endpoint: srv.URL + "/", Username: "user", Password: "secret", Version: "test"})
+	c := New(Config{Endpoint: srv.URL + "/", Username: "user", Password: "secret", Version: "test"})
+	c.retry = retryPolicy{baseDelay: time.Millisecond, maxDelay: 2 * time.Millisecond, maxWait: 20 * time.Millisecond}
+	return c
 }
 
 // respond returns a handler that answers every request with status and body.

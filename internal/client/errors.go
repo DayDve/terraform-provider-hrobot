@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const maxErrorBodyLen = 200
+const (
+	codeRateLimitExceeded = "RATE_LIMIT_EXCEEDED"
+	maxErrorBodyLen       = 200
+)
 
 // Error is a non-2xx response of the Robot API.
 type Error struct {
@@ -56,6 +59,16 @@ func hasStatus(err error, status int) bool {
 	var apiErr *Error
 	return errors.As(err, &apiErr) && apiErr.Status == status
 }
+
+func (e *Error) isRateLimit() bool {
+	return e.Code == codeRateLimitExceeded
+}
+
+// transportError is a failure to get any HTTP response.
+type transportError struct{ err error }
+
+func (e *transportError) Error() string { return e.err.Error() }
+func (e *transportError) Unwrap() error { return e.err }
 
 // parseError builds an Error from a response body. Bodies that are not a Robot error
 // document (e.g. a maintenance page) are kept as a truncated message.

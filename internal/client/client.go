@@ -33,6 +33,7 @@ type Client struct {
 	password  string
 	userAgent string
 	http      *http.Client
+	retry     retryPolicy
 }
 
 // New returns a client for the given configuration.
@@ -43,12 +44,13 @@ func New(cfg Config) *Client {
 		password:  cfg.Password,
 		userAgent: "terraform-provider-hrobot/" + cfg.Version,
 		http:      &http.Client{Timeout: requestTimeout},
+		retry:     defaultRetryPolicy,
 	}
 }
 
-// do sends one request and returns the body of a successful response.
+// roundTrip sends one request and returns the body of a successful response.
 // A nil form sends no body.
-func (c *Client) do(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
+func (c *Client) roundTrip(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
 	var body io.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
@@ -67,7 +69,7 @@ func (c *Client) do(ctx context.Context, method, path string, form url.Values) (
 	start := time.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s: %w", method, path, &transportError{err})
 	}
 	defer func() { _ = resp.Body.Close() }() // the body is fully read; a close error changes nothing
 
@@ -79,7 +81,7 @@ func (c *Client) do(ctx context.Context, method, path string, form url.Values) (
 		"duration_ms": time.Since(start).Milliseconds(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: reading response: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s: reading response: %w", method, path, &transportError{err})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, parseError(method, path, resp.StatusCode, data)
