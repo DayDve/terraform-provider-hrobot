@@ -1,0 +1,12 @@
+# Build output
+/terraform-provider-hrobot
+/bin/
+/dist/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraformrc
+terraform.rc
+crash.log
