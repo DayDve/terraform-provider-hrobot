@@ -46,8 +46,8 @@ func resolveConfig(m providerModel, getenv func(string) string) (providerConfig,
 				fmt.Sprintf("%q must be known when the provider is configured: set it statically or via %s.", s.attr, s.env))
 			continue
 		}
-		if v := s.value.ValueString(); v != "" {
-			*s.dst = v
+		if !s.value.IsNull() {
+			*s.dst = s.value.ValueString()
 		} else if v := getenv(s.env); v != "" {
 			*s.dst = v
 		}

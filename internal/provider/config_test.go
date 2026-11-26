@@ -35,6 +35,12 @@ func TestResolveConfig(t *testing.T) {
 			want:  providerConfig{Username: "u", Password: "p", Endpoint: "https://example.test"},
 		},
 		{
+			name:    "explicit empty attribute is not replaced by environment",
+			model:   providerModel{Username: str(""), Password: str("p"), Endpoint: null},
+			env:     map[string]string{envUsername: "eu"},
+			wantErr: true,
+		},
+		{
 			name:    "missing username",
 			model:   providerModel{Username: null, Password: str("p"), Endpoint: null},
 			wantErr: true,
