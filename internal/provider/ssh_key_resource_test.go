@@ -51,12 +51,12 @@ func TestAccSSHKey(t *testing.T) {
 				},
 			},
 			{
-				ResourceName:                         addr,
-				ImportState:                          true,
-				ImportStateId:                        fingerprint,
-				ImportStateVerify:                    true,
-				ImportStateVerifyIdentifierAttribute: "fingerprint",
-				ImportStateVerifyIgnore:              []string{"public_key"}, // Robot keeps no comment
+				// Robot keeps no comment, the configuration has one: the import plans no changes.
+				Config:          provider + sshKeyConfig("test", name+"-renamed", key),
+				ResourceName:    addr,
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithID,
+				ImportStateId:   fingerprint,
 			},
 			{
 				Config: provider + sshKeyConfig("test", name+"-renamed", otherKey),
@@ -66,6 +66,31 @@ func TestAccSSHKey(t *testing.T) {
 				ConfigStateChecks: []statecheck.StateCheck{hasFingerprint(otherFingerprint)},
 			},
 		}}
+	})
+}
+
+func TestAccSSHKeyUnknownAtPlan(t *testing.T) {
+	testAcc(t, func(t *testing.T, provider string) resource.TestCase {
+		const addr = "hrobot_ssh_key.test"
+		key, fingerprint := testPublicKey(t, "")
+		return resource.TestCase{Steps: []resource.TestStep{{
+			Config: provider + fmt.Sprintf(`
+resource "terraform_data" "key" {
+  input = %q
+}
+
+resource "hrobot_ssh_key" "test" {
+  name       = %q
+  public_key = terraform_data.key.output
+}
+`, key, testName()),
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+				plancheck.ExpectUnknownValue(addr, tfjsonpath.New("fingerprint")),
+			}},
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue(addr, tfjsonpath.New("fingerprint"), knownvalue.StringExact(fingerprint)),
+			},
+		}}}
 	})
 }
 
