@@ -36,6 +36,7 @@ type serverCache struct {
 }
 
 // Servers lists all servers. The list is fetched once; concurrent callers wait for it.
+// The servers share their slices and pointers with the cache and must not be modified.
 func (c *Client) Servers(ctx context.Context) ([]Server, error) {
 	c.serverCache.mu.Lock()
 	defer c.serverCache.mu.Unlock()
