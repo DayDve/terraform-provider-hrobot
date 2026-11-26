@@ -47,6 +47,10 @@ linters:
           - dupl
           - funlen
           - goconst
+      # Schemas spell attribute names out: they are the Terraform interface, not shared values.
+      - path: internal/provider/
+        linters:
+          - goconst
       # terraform-plugin-framework interfaces take their requests by value.
       - path: internal/provider/
         linters:

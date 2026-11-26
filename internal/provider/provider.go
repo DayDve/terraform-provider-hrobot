@@ -94,5 +94,7 @@ func (p *hrobotProvider) DataSources(context.Context) []func() datasource.DataSo
 	return []func() datasource.DataSource{
 		NewSSHKeyDataSource,
 		NewSSHKeysDataSource,
+		NewServerDataSource,
+		NewServersDataSource,
 	}
 }

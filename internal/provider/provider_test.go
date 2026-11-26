@@ -28,14 +28,7 @@ import (
 func testAcc(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase) {
 	t.Parallel()
 	t.Run("fake", func(t *testing.T) {
-		t.Parallel()
-		resource.UnitTest(t, withProvider(newCase(t, fmt.Sprintf(`
-provider "hrobot" {
-  endpoint = %q
-  username = %q
-  password = %q
-}
-`, fake.Start(t), fake.Username, fake.Password))))
+		testAccFake(t, newCase)
 	})
 	t.Run("robot", func(t *testing.T) {
 		if os.Getenv(resource.EnvTfAcc) == "" {
@@ -49,6 +42,19 @@ provider "hrobot" {
 }
 `, startProxy(t, robotEndpoint(t))))))
 	})
+}
+
+// testAccFake runs the acceptance test against a fake only: for scenarios that need
+// a prepared account, such as existing servers.
+func testAccFake(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase, opts ...fake.Option) {
+	t.Parallel()
+	resource.UnitTest(t, withProvider(newCase(t, fmt.Sprintf(`
+provider "hrobot" {
+  endpoint = %q
+  username = %q
+  password = %q
+}
+`, fake.Start(t, opts...), fake.Username, fake.Password))))
 }
 
 func withProvider(tc resource.TestCase) resource.TestCase {
