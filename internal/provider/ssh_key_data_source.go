@@ -49,10 +49,7 @@ func sshKeyDataSourceAttributes(lookup bool) map[string]schema.Attribute {
 			Optional:            lookup,
 			Computed:            true,
 		},
-		"public_key": schema.StringAttribute{
-			MarkdownDescription: "Public key in OpenSSH format.",
-			Computed:            true,
-		},
+		"public_key": computedString("Public key in OpenSSH format."),
 	}
 }
 

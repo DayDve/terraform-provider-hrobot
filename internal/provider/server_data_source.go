@@ -7,7 +7,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/path"
-	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 )
@@ -52,34 +51,27 @@ func serverFromAPI(s *client.Server) serverModel {
 // serverDataSourceAttributes describes a server in data sources. With lookup, the server is
 // looked up by the server_number given in the configuration.
 func serverDataSourceAttributes(lookup bool) map[string]schema.Attribute {
-	str := func(description string) schema.StringAttribute {
-		return schema.StringAttribute{MarkdownDescription: description, Computed: true}
-	}
 	return map[string]schema.Attribute{
 		"server_number": schema.Int64Attribute{
 			MarkdownDescription: "Server number, the ID of the server in Robot.",
 			Required:            lookup,
 			Computed:            !lookup,
 		},
-		"name":         str("Server name. Robot does not keep names unique."),
-		"product":      str("Product, e.g. `AX42` or `Server Auction`."),
-		"datacenter":   str("Data center, e.g. `FSN1-DC14`."),
-		"ipv4_address": str("Main IPv4 address; null for IPv6-only servers."),
-		"ipv6_network": str("Main IPv6 network."),
-		"ips": schema.ListAttribute{
-			MarkdownDescription: "Single IP addresses of the server, the main one included.",
-			ElementType:         types.StringType,
-			Computed:            true,
-		},
+		"name":         computedString("Server name. Robot does not keep names unique."),
+		"product":      computedString("Product, e.g. `AX42` or `Server Auction`."),
+		"datacenter":   computedString("Data center, e.g. `FSN1-DC14`."),
+		"ipv4_address": computedString("Main IPv4 address; null for IPv6-only servers."),
+		"ipv6_network": computedString("Main IPv6 network."),
+		"ips":          computedStrings("Single IP addresses of the server, the main one included."),
 		"subnets": schema.ListNestedAttribute{
 			MarkdownDescription: "Subnets routed to the server.",
 			Computed:            true,
 			NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-				"ip":   str("Network address."),
-				"mask": str("Prefix length."),
+				"ip":   computedString("Network address."),
+				"mask": computedString("Prefix length."),
 			}},
 		},
-		"status":    str("`ready`, or an installation state while the server is being provisioned."),
+		"status":    computedString("`ready`, or an installation state while the server is being provisioned."),
 		"cancelled": schema.BoolAttribute{MarkdownDescription: "Whether a cancellation is ordered.", Computed: true},
 	}
 }
