@@ -137,6 +137,7 @@ resource "hrobot_server" "app1" {
     dist            = "Ubuntu 24.04 LTS base"        # installed by Hetzner
     # installimage  = file("installimage/app.conf")  # OR our own installimage config
     authorized_keys = [hrobot_ssh_key.me.fingerprint]
+    # user_data     = file("cloud-init/app.yaml")    # cloud-init, installimage only
   }
 }
 ```
@@ -178,6 +179,8 @@ cannot be read back from the API.
 - Exactly one of `dist` (Hetzner installs) or `installimage` (our config: RAID, partitions,
   extra disks bought with the server).
 - `authorized_keys` (**required**) — fingerprints of keys stored in Robot.
+- `user_data` (optional, `installimage` only) — cloud-init config applied on first boot.
+  `dist` + `user_data` fails at plan time: Hetzner's installation has no hook for it.
 
 | Case | Mechanism |
 |---|---|
@@ -188,6 +191,7 @@ cannot be read back from the API.
 | `os` added to an existing server (e.g. after import) | treated as a reinstall |
 | `os` removed | nothing happens |
 | only `authorized_keys` changed | nothing happens; applied on the next install |
+| `user_data` changed | reinstall (it is part of the installation) |
 
 - After import the block is empty in state, so an imported server with an `os` block in the
   configuration fails at plan time unless REINSTALL is allowed: configuration and reality never
@@ -205,6 +209,24 @@ Hetzner-generated rescue password into the new system — hence `authorized_keys
 `FORCE_PASSWORD` is not supported. Orders pass `authorized_key[]`, never `password`.
 Whether Hetzner's own `dist` installation leaves a password when keys are given is to be checked
 on a live server. A password, if really needed, is set as a hash via `user_data`.
+
+#### Cloud-init (`user_data`)
+
+`installimage` has no cloud-init support but runs a post-install script inside the chroot of the
+new system (`-x <file>`). The provider generates that script:
+
+1. installs the `cloud-init` package;
+2. writes the NoCloud seed `/var/lib/cloud/seed/nocloud/{user-data,meta-data}` — no
+   `network-config`; `instance-id` is unique per installation;
+3. writes `/etc/cloud/cloud.cfg.d/99-hrobot.cfg` with `network: {config: disabled}` and
+   `datasource_list: [NoCloud, None]`;
+4. installs a systemd unit ordered after `cloud-final.service` that creates
+   `/etc/cloud/cloud-init.disabled`, so cloud-init runs exactly once.
+
+Network configuration stays with `installimage`: cloud-init takes network settings only from
+system config and the datasource, never from user data, and both are locked down above.
+Explicit `runcmd` / `write_files` can still change anything — that is the user's call.
+A raw `post_install` script is not exposed (YAGNI) until cloud-init proves insufficient.
 
 `installimage` flow: activate rescue with `authorized_keys` → reset → wait for SSH with the rescue
 host key from the activation response → upload the config and run `installimage` → reboot →
