@@ -23,7 +23,7 @@ RUN --mount=type=bind,from=golangci-lint,source=/usr/bin/golangci-lint,target=/u
 FROM base AS test
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go test ./...
+    CGO_ENABLED=1 go test -race ./...
 
 FROM base AS build
 ARG TARGETOS
