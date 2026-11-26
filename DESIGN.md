@@ -159,7 +159,7 @@ To stop managing a server without cancelling it, use a `removed` block with
 |---|---|---|
 | `hrobot_ssh_key` | `hrobot_ssh_key`, `hrobot_ssh_keys` | `/key` |
 | `hrobot_server` | `hrobot_server`, `hrobot_servers`, `hrobot_server_products` | `/server`, `/order/server`, `/boot/{n}/linux`, `/boot/{n}/rescue`, `/reset` |
-| `hrobot_auction_server` | `hrobot_auction_products` | `/order/server_market`, the rest as above |
+| `hrobot_auction_server` | — | `/order/server_market`, the rest as above |
 | `hrobot_vswitch` | `hrobot_vswitch` | `/vswitch` |
 | `hrobot_firewall` | — | `/firewall/{n}` |
 | `hrobot_rdns` | — | `/rdns` |
@@ -203,13 +203,13 @@ OS installation; they differ only in how the server is ordered.
 | | `hrobot_server` | `hrobot_auction_server` |
 |---|---|---|
 | Order | `POST /order/server/transaction` | `POST /order/server_market/transaction` |
-| `product_id` | product name, e.g. `AX42` | Server AuctionID (integer), copied from the auction page |
+| `product_id` | product variant, e.g. `AX42-1` (see `hrobot_server_products`) | Server AuctionID (integer), copied from the auction page |
 | Order parameters | `product_id`, `location`, `addons` | `product_id`, `addons` |
 | Billing | — | hourly with a monthly cap |
 
 ```hcl
 resource "hrobot_server" "app1" {
-  product_id = "AX42"
+  product_id = "AX42-1"
   location   = "FSN1"
   name       = "app1"
 
@@ -252,10 +252,16 @@ Data sources: `hrobot_server` by `server_number`, `hrobot_servers` lists all ser
 ### Products
 
 `hrobot_server_products` lists the standard products for ordering (`GET /order/server/product`)
-as a map by product ID, e.g. `products["AX42"]`: `name`, `description`, `traffic`, `dists`
-(installable images, also used to check `os.dist`), `locations`, `addons` (`id`, `name`, `min`,
-`max`). Prices are not exposed: nothing in a configuration decides on them. Auction lots are
-given by their ID, without automatic selection.
+as a map by product ID: `name`, `description`, `traffic`, `dists` (installable images, also used
+to check `os.dist`), `locations`, `addons` (`id`, `name`, `min`, `max`). Prices are not exposed:
+nothing in a configuration decides on them.
+
+- Product IDs are variants that differ only in their description: `AX42-1`, `AX42-2`,
+  `Dell PowerEdge™ R470 DX154-1`. A server reports the product name instead (`AX42` in
+  `GET /server`), so `product_id` cannot be recovered on import.
+- Auction lots are given by their ID, copied from the auction page; there is no auction data
+  source and no automatic selection. All lots offer only the rescue system: auction servers are
+  installed with `installimage`.
 
 ### Lifecycle
 
