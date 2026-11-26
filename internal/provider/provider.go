@@ -3,6 +3,7 @@ package provider
 
 import (
 	"context"
+	"os"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -10,8 +11,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 )
 
-// DefaultEndpoint is the production Robot webservice URL.
-const DefaultEndpoint = "https://robot-ws.your-server.de"
+// defaultEndpoint is the production Robot webservice URL.
+const defaultEndpoint = "https://robot-ws.your-server.de"
 
 const (
 	envUsername = "HROBOT_USERNAME"
@@ -51,7 +52,7 @@ func (p *hrobotProvider) Schema(_ context.Context, _ provider.SchemaRequest, res
 				Sensitive:   true,
 			},
 			"endpoint": schema.StringAttribute{
-				Description: "Robot webservice URL. Defaults to " + DefaultEndpoint +
+				Description: "Robot webservice URL. Defaults to " + defaultEndpoint +
 					". Can also be set with the " + envEndpoint + " environment variable.",
 				Optional: true,
 			},
@@ -59,7 +60,21 @@ func (p *hrobotProvider) Schema(_ context.Context, _ provider.SchemaRequest, res
 	}
 }
 
-func (p *hrobotProvider) Configure(context.Context, provider.ConfigureRequest, *provider.ConfigureResponse) {
+func (p *hrobotProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
+	var m providerModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	cfg, diags := resolveConfig(m, os.Getenv)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	resp.ResourceData = cfg
+	resp.DataSourceData = cfg
 }
 
 func (p *hrobotProvider) Resources(context.Context) []func() resource.Resource {
