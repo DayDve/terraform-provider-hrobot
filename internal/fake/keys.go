@@ -44,18 +44,10 @@ func registerKeys(mux *http.ServeMux) {
 func (k *keys) list(w http.ResponseWriter, _ *http.Request) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if len(k.byFingerprint) == 0 {
-		api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "No keys found")
-		return
-	}
 	all := slices.SortedFunc(maps.Values(k.byFingerprint), func(a, b key) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Fingerprint, b.Fingerprint))
 	})
-	out := make([]map[string]*key, len(all))
-	for i := range all {
-		out[i] = wrap(&all[i])
-	}
-	api.WriteJSON(w, http.StatusOK, out)
+	writeList(w, "key", all, "NOT_FOUND", "No keys found")
 }
 
 func (k *keys) create(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +73,7 @@ func (k *keys) create(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:   time.Now().UTC().Format(time.DateTime),
 	}
 	k.byFingerprint[fp] = created
-	api.WriteJSON(w, http.StatusCreated, wrap(&created))
+	api.WriteJSON(w, http.StatusCreated, envelope("key", &created))
 }
 
 func (k *keys) get(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +97,7 @@ func (k *keys) serveKey(w http.ResponseWriter, r *http.Request, change func(*key
 	}
 	change(&v)
 	k.byFingerprint[fp] = v
-	api.WriteJSON(w, http.StatusOK, wrap(&v))
+	api.WriteJSON(w, http.StatusOK, envelope("key", &v))
 }
 
 func (k *keys) delete(w http.ResponseWriter, r *http.Request) {
@@ -150,9 +142,4 @@ func describe(pub ssh.PublicKey) (typ string, size int) {
 	default:
 		return pub.Type(), 0
 	}
-}
-
-// wrap puts a key into its Robot envelope.
-func wrap(v *key) map[string]*key {
-	return map[string]*key{"key": v}
 }
