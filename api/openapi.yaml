@@ -26,6 +26,21 @@ paths:
                   $ref: "#/components/schemas/ServerEnvelope"
         default:
           $ref: "#/components/responses/Error"
+  /order/server/product:
+    get:
+      summary: List standard products for ordering
+      description: 401 until ordering is enabled in Robot.
+      responses:
+        "200":
+          description: All products; none is a 404 NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
   /key:
     get:
       summary: List SSH keys
@@ -186,6 +201,51 @@ components:
                     type: string
                   mask:
                     type: string
+    ProductEnvelope:
+      type: object
+      required: [product]
+      properties:
+        product:
+          description: Prices, arch and lang are sent too and not used.
+          type: object
+          required: [id, name, description, traffic, dist, location, orderable_addons]
+          properties:
+            id:
+              description: Product variant, e.g. AX42-1.
+              type: string
+            name:
+              type: string
+            description:
+              type: array
+              items:
+                type: string
+            traffic:
+              type: string
+            dist:
+              description: Installable images, e.g. Debian 13 base.
+              type: array
+              items:
+                type: string
+            location:
+              description: e.g. FSN1.
+              type: array
+              items:
+                type: string
+            orderable_addons:
+              type: array
+              items:
+                type: object
+                required: [id, name, min, max]
+                properties:
+                  id:
+                    description: e.g. primary_ipv4.
+                    type: string
+                  name:
+                    type: string
+                  min:
+                    type: integer
+                  max:
+                    type: integer
     KeyEnvelope:
       type: object
       required: [key]
