@@ -42,6 +42,18 @@ RUN --mount=type=secret,id=HROBOT_USERNAME,env=HROBOT_USERNAME \
     --mount=type=cache,target=/root/.cache/go-build \
     TF_ACC=1 go test -count=1 -v -run 'TestAcc/robot' ./internal/provider
 
+FROM acceptance AS docs-gen
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go tool tfplugindocs generate --provider-name hrobot
+
+FROM scratch AS docs
+COPY --from=docs-gen /src/docs /
+
+FROM base AS docs-check
+COPY --from=docs / /generated
+RUN diff -r docs /generated || { echo "docs/ is out of date: run docker buildx bake docs"; exit 1; }
+
 FROM base AS build
 ARG TARGETOS
 ARG TARGETARCH

@@ -3,11 +3,22 @@ variable "VERSION" {
 }
 
 group "default" {
-  targets = ["lint", "test", "build"]
+  targets = ["lint", "docs-check", "test", "build"]
 }
 
 target "lint" {
   target = "lint"
+  output = ["type=cacheonly"]
+}
+
+# Regenerates docs/ from the schema and examples/.
+target "docs" {
+  target = "docs"
+  output = ["type=local,dest=docs"]
+}
+
+target "docs-check" {
+  target = "docs-check"
   output = ["type=cacheonly"]
 }
 
