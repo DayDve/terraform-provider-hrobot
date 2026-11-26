@@ -42,19 +42,45 @@ the docs differ from reality — consult it when writing the spec.
 - Base URL `https://robot-ws.your-server.de`, HTTP Basic Auth (webservice user).
 - Requests: `application/x-www-form-urlencoded`; arrays as `key[]=a&key[]=b`.
 - Responses: JSON wrapped in an envelope: `{"key": {...}}`, lists as `[{"key": {...}}, ...]`.
+  Exception: vSwitch endpoints return bare objects, and updating a vSwitch returns nothing.
+- **An empty list is a `404`** (`GET /server` → `SERVER_NOT_FOUND "No server found"`,
+  `GET /key` → `NOT_FOUND "No keys found"`, ...).
 - Success: `200`, `201` on create.
 - Errors: `{"error": {"status", "code", "message"}}`; `400 INVALID_INPUT` adds `missing` / `invalid`.
-- **Rate limit → `403 RATE_LIMIT_EXCEEDED`** with `max_request` and `interval` (not `429`).
+- **Rate limit → `403 RATE_LIMIT_EXCEEDED`** with `max_requests` and `interval` (not `429`;
+  the docs say `max_request`).
   Limits are per endpoint and low (e.g. `GET /server` 200/h, `POST /reset` 50/h, orders 20/day).
 - **`401` is never retried**: 3 failed logins block the client IP for 10 minutes.
-- `503` during maintenance → retry with backoff.
+- `503` during maintenance.
+- vSwitch server status is `processing` in reality (the docs say `in process`).
 - Servers are addressed by **server number**; addressing by IP is deprecated.
 - Deprecated and therefore out of scope: Storage Box (moved to the Hetzner Console API),
   `POST /ip/{ip}` and `POST /subnet/{ip}` traffic warnings (removed on 2027-01-12).
 
 ### Client rules
 
-- Retry `503` and `403 RATE_LIMIT_EXCEEDED` with backoff bounded by the context deadline.
+- Domain methods are one-liners over generic helpers that unwrap the envelope by key
+  (empty key = bare object) and turn a list `404` into an empty list.
+- Forms are built as `url.Values` by hand (no struct-tag encoder).
+- One error type carrying status, code, message, `missing` / `invalid` and rate limit data;
+  non-JSON error bodies (e.g. a maintenance page) become the same type with a truncated body.
+
+| Situation | Behaviour |
+|---|---|
+| `401` | never retried; see the auth gate below |
+| `403 RATE_LIMIT_EXCEEDED`, `503` | retried for any method (the request was not processed) |
+| network error / timeout | retried for `GET` only: a repeated `POST` could order a second server |
+| context cancelled | stop immediately |
+
+- **Auth gate.** Terraform runs 10 operations in parallel, and 3 failed logins block the IP.
+  The first request of a client goes alone while the others wait for it; after a `401` every
+  further request fails fast without reaching the API, so a wrong password costs exactly one
+  failed login per run.
+- **Rate limit wait.** The API tells the limit and window but not when the window frees up.
+  Backoff 5, 10, 20, 40, 60, 60… seconds, at most **2 minutes** in total (a constant), then an
+  error naming the limit and the endpoint.
+- Per-request HTTP timeout 60 s; `User-Agent: terraform-provider-hrobot/<version>`.
+- Debug logging via `tflog`: method, path, status, duration. Bodies and credentials are never logged.
 - Minimise calls: list once and cache per provider run where an endpoint has a tight limit
   (notably `GET /server`).
 - Async operations (`in process` states) are polled with configurable timeouts.
@@ -166,6 +192,11 @@ resource "hrobot_server" "app1" {
 
 - Ordering is resumable: the transaction ID is persisted in state as soon as the order is
   accepted, so an interrupted apply resumes waiting instead of ordering a second server.
+- An order `POST` that fails with a network error is never retried. The provider reconciles via
+  the transaction list instead: exactly one transaction for the same product (and location)
+  created since the request → adopt it and keep waiting; none → a plain error, the next apply
+  orders again; several → an error listing the transaction IDs. The order `comment` cannot be
+  used as a marker: a comment sends the order to manual processing.
 - Provisioning may take from minutes to days: create / install timeouts are configurable.
 - Cancellation defaults to `now` for both resources. If the API reports a later
   `earliest_cancellation_date`, destroy fails with a clear error.
@@ -242,6 +273,9 @@ Keys are never uploaded implicitly.
 
 - Auction lot auto-selection by a filter (datacenter, CPU, RAM, disks, max price).
 - Terraform actions for reset / rescue.
+- Detect OS reinstalls done through Robot: compare the host key of `GET /boot/{n}/linux/last`
+  with the one of our installation and clear `os` in state on mismatch (then the import rule
+  applies). Manual `installimage` from rescue stays undetectable.
 - `hrobot_failover`. Runtime switching (keepalived and the like) fights with Terraform:
   document `ignore_changes = [active_server_ip]`.
 - `hrobot_firewall_template` (mainly for `is_default`, applied to newly ordered servers).
