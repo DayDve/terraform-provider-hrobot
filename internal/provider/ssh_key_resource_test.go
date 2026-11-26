@@ -23,7 +23,7 @@ resource "hrobot_ssh_key" %q {
 }
 
 func TestAccSSHKey(t *testing.T) {
-	testAcc(t, func(provider string) resource.TestCase {
+	testAcc(t, func(t *testing.T, provider string) resource.TestCase {
 		const addr = "hrobot_ssh_key.test"
 		name := testName()
 		key, fingerprint := testPublicKey(t, "me@host")
@@ -70,7 +70,7 @@ func TestAccSSHKey(t *testing.T) {
 }
 
 func TestAccSSHKeyAlreadyExists(t *testing.T) {
-	testAcc(t, func(provider string) resource.TestCase {
+	testAcc(t, func(t *testing.T, provider string) resource.TestCase {
 		name := testName()
 		key, _ := testPublicKey(t, "")
 		first := provider + sshKeyConfig("first", name, key)

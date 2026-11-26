@@ -29,7 +29,7 @@ data "hrobot_ssh_keys" "all" {
 `
 
 func TestAccSSHKeyDataSources(t *testing.T) {
-	testAcc(t, func(provider string) resource.TestCase {
+	testAcc(t, func(t *testing.T, provider string) resource.TestCase {
 		name := testName()
 		key, fingerprint := testPublicKey(t, "me@host")
 		want := map[string]knownvalue.Check{
@@ -53,7 +53,7 @@ func TestAccSSHKeyDataSources(t *testing.T) {
 }
 
 func TestAccSSHKeyDataSourceAmbiguousName(t *testing.T) {
-	testAcc(t, func(provider string) resource.TestCase {
+	testAcc(t, func(t *testing.T, provider string) resource.TestCase {
 		name := testName()
 		key, _ := testPublicKey(t, "")
 		otherKey, _ := testPublicKey(t, "")
