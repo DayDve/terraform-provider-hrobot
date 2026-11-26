@@ -107,7 +107,12 @@ func (r *sshKeyResource) Create(ctx context.Context, req resource.CreateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	fingerprint := plan.Fingerprint.ValueString()
+	pub, err := parsePublicKey(plan.PublicKey.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("public_key"), "Invalid public key", err.Error())
+		return
+	}
+	fingerprint := ssh.FingerprintLegacyMD5(pub)
 
 	// Taking over a key Terraform did not create would let destroy delete it.
 	switch _, err := r.client.SSHKey(ctx, fingerprint); {
@@ -120,11 +125,6 @@ func (r *sshKeyResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	pub, err := parsePublicKey(plan.PublicKey.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("public_key"), "Invalid public key", err.Error())
-		return
-	}
 	key, err := r.client.CreateSSHKey(ctx, plan.Name.ValueString(), authorizedKey(pub))
 	if err != nil && !client.IsAPIError(err) {
 		// The key did not exist before the request: if it does now, the request went through.

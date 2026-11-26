@@ -92,21 +92,21 @@ func (d *sshKeyDataSource) findByName(ctx context.Context, name string) (client.
 	if err != nil {
 		return client.SSHKey{}, err
 	}
-	var found []client.SSHKey
-	var fingerprints []string
+	var found []string // fingerprints
+	var key client.SSHKey
 	for _, k := range keys {
 		if k.Name == name {
-			found = append(found, k)
-			fingerprints = append(fingerprints, k.Fingerprint)
+			found = append(found, k.Fingerprint)
+			key = k
 		}
 	}
 	switch len(found) {
 	case 0:
 		return client.SSHKey{}, fmt.Errorf("no SSH key is named %q", name)
 	case 1:
-		return found[0], nil
+		return key, nil
 	default:
 		return client.SSHKey{}, fmt.Errorf("%d SSH keys are named %q (%s): look the key up by its fingerprint",
-			len(found), name, strings.Join(fingerprints, ", "))
+			len(found), name, strings.Join(found, ", "))
 	}
 }
