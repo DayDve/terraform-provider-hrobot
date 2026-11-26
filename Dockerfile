@@ -22,14 +22,25 @@ RUN --mount=type=bind,from=golangci-lint,source=/usr/bin/golangci-lint,target=/u
     --mount=type=cache,target=/root/.cache/golangci-lint \
     golangci-lint config verify && golangci-lint run
 
-FROM base AS test
+FROM base AS acceptance
 # Acceptance tests run this Terraform instead of downloading one.
+COPY --from=terraform /bin/terraform /usr/local/bin/terraform
 ENV TF_ACC_TERRAFORM_PATH=/usr/local/bin/terraform \
     CHECKPOINT_DISABLE=1
-RUN --mount=type=bind,from=terraform,source=/bin/terraform,target=/usr/local/bin/terraform \
-    --mount=type=cache,target=/go/pkg/mod \
+
+FROM acceptance AS test
+RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=1 go test -race ./...
+
+# Acceptance tests against the real API. The credentials are build secrets and never
+# end up in a layer; -count=1 because they are not part of the test cache key.
+FROM acceptance AS smoke
+RUN --mount=type=secret,id=HROBOT_USERNAME,env=HROBOT_USERNAME \
+    --mount=type=secret,id=HROBOT_PASSWORD,env=HROBOT_PASSWORD \
+    --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    TF_ACC=1 go test -count=1 -v -run 'TestAcc/robot' ./internal/provider
 
 FROM base AS build
 ARG TARGETOS

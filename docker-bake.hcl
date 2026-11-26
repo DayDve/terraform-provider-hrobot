@@ -16,6 +16,18 @@ target "test" {
   output = ["type=cacheonly"]
 }
 
+# Acceptance tests against the real API, never cached:
+#   HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke
+target "smoke" {
+  target          = "smoke"
+  output          = ["type=cacheonly"]
+  no-cache-filter = ["smoke"]
+  secret = [
+    "id=HROBOT_USERNAME,env=HROBOT_USERNAME",
+    "id=HROBOT_PASSWORD,env=HROBOT_PASSWORD",
+  ]
+}
+
 target "build" {
   target = "binary"
   args   = { VERSION = VERSION }

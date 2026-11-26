@@ -59,6 +59,7 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | `docker buildx bake lint` | `golangci-lint` (formatting included) |
 | `docker buildx bake test` | `go test -race ./...` |
 | `docker buildx bake build` | binary for the local platform in `./bin` |
+| `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke` | acceptance tests against the real API (not part of the default group) |
 
 ## Testing
 
