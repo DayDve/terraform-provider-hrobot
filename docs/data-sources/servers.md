@@ -38,7 +38,7 @@ Read-Only:
 
 - `cancelled` (Boolean) Whether a cancellation is ordered.
 - `datacenter` (String) Data center, e.g. `FSN1-DC14`.
-- `ips` (List of String) Additional single IP addresses.
+- `ips` (List of String) Single IP addresses of the server, the main one included.
 - `ipv4_address` (String) Main IPv4 address; null for IPv6-only servers.
 - `ipv6_network` (String) Main IPv6 network.
 - `name` (String) Server name. Robot does not keep names unique.

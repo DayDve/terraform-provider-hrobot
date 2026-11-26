@@ -234,7 +234,7 @@ to a server drops the cache. The list has everything the provider exposes, so `G
 | `datacenter` | `dc` | e.g. `FSN1-DC14` |
 | `ipv4_address` | `server_ip` | null for IPv6-only servers |
 | `ipv6_network` | `server_ipv6_net` | |
-| `ips` | `ip` | additional single IPs; Robot sends `null` for none |
+| `ips` | `ip` | single IPs, the main one included; Robot sends `null` for none |
 | `subnets` | `subnet` | `{ip, mask}`; Robot sends `null` for none |
 | `status` | `status` | `ready` or an installation state (documented as `in process`) |
 | `cancelled` | `cancelled` | |

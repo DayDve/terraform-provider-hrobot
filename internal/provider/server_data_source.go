@@ -67,7 +67,7 @@ func serverDataSourceAttributes(lookup bool) map[string]schema.Attribute {
 		"ipv4_address": str("Main IPv4 address; null for IPv6-only servers."),
 		"ipv6_network": str("Main IPv6 network."),
 		"ips": schema.ListAttribute{
-			MarkdownDescription: "Additional single IP addresses.",
+			MarkdownDescription: "Single IP addresses of the server, the main one included.",
 			ElementType:         types.StringType,
 			Computed:            true,
 		},
