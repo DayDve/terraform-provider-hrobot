@@ -1,3 +1,4 @@
+// Command terraform-provider-hrobot is the Terraform provider for the Hetzner Robot webservice.
 package main
 
 import (

@@ -3,7 +3,12 @@ variable "VERSION" {
 }
 
 group "default" {
-  targets = ["test", "build"]
+  targets = ["lint", "test", "build"]
+}
+
+target "lint" {
+  target = "lint"
+  output = ["type=cacheonly"]
 }
 
 target "test" {
