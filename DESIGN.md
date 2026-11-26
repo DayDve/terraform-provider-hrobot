@@ -82,7 +82,7 @@ the docs differ from reality — consult it when writing the spec.
 - Per-request HTTP timeout 60 s; `User-Agent: terraform-provider-hrobot/<version>`.
 - Debug logging via `tflog`: method, path, status, duration. Bodies and credentials are never logged.
 - Minimise calls: list once and cache per provider run where an endpoint has a tight limit
-  (notably `GET /server`).
+  (notably `GET /server`, see Servers → Reading servers).
 - Async operations (`in process` states) are polled with configurable timeouts.
 
 ## Testing strategy
@@ -218,16 +218,42 @@ resource "hrobot_server" "app1" {
 }
 ```
 
+### Reading servers
+
+`GET /server` and `GET /server/{n}` share a limit of 200 requests per hour, while Terraform
+reads every server of a configuration on each plan. All server reads therefore use one
+`GET /server` per provider process: concurrent reads wait for the same request, and every write
+to a server drops the cache. The list has everything the provider exposes, so `GET /server/{n}`
+(which adds only availability flags and the linked Storage Box) is not used.
+
+| Attribute | Robot field | Notes |
+|---|---|---|
+| `server_number` | `server_number` | the ID; vSwitch, firewall and rDNS take it as is |
+| `name` | `server_name` | not unique, so servers are looked up by number only |
+| `product` | `product` | |
+| `datacenter` | `dc` | e.g. `FSN1-DC14` |
+| `ipv4_address` | `server_ip` | null for IPv6-only servers |
+| `ipv6_network` | `server_ipv6_net` | |
+| `ips` | `ip` | additional single IPs; Robot sends `null` for none |
+| `subnets` | `subnet` | `{ip, mask}`; Robot sends `null` for none |
+| `status` | `status` | `ready` or an installation state (documented as `in process`) |
+| `cancelled` | `cancelled` | |
+
+Not exposed: `traffic`, `paid_until`, availability flags, `linked_storagebox` (the only Storage
+Box still served by Robot, the free BX10, cannot be created through the API).
+
+Data sources: `hrobot_server` by `server_number`, `hrobot_servers` lists all servers.
+
 ### Lifecycle
 
 | Operation | API | Switch |
 |---|---|---|
 | Create | order → poll `GET .../transaction/{id}` until `ready` → OS installation if `os` is set | ORDER |
-| Read | `GET /server/{n}` | — |
+| Read | the cached `GET /server` list | — |
 | Rename | `POST /server/{n}` (`server_name`) | — |
 | OS (re)install | see below | REINSTALL (not on create) |
 | Delete | `POST /server/{n}/cancellation` | CANCEL |
-| Import | `GET /server/{n}` | — |
+| Import | the cached `GET /server` list | — |
 
 ### Attribute semantics
 
@@ -238,7 +264,7 @@ resource "hrobot_server" "app1" {
 | `os` block | in-place OS reinstall (see below) |
 | `addons` | order-only, ignored after create |
 | `cancellation_date` (default `now`), `reserve_location` | used on destroy only |
-| `server_number`, `server_ip`, `server_ipv6_net`, `transaction_id` | computed |
+| `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id` | computed |
 
 - Ordering is resumable: the transaction ID is persisted in state as soon as the order is
   accepted, so an interrupted apply resumes waiting instead of ordering a second server.
