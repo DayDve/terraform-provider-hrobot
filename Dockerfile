@@ -36,6 +36,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Acceptance tests against the real API. The credentials are build secrets and never
 # end up in a layer; -count=1 because they are not part of the test cache key.
 FROM acceptance AS smoke
+# Non-empty: only read, e.g. on a production account.
+ARG HROBOT_TEST_READONLY=
 RUN --mount=type=secret,id=HROBOT_USERNAME,env=HROBOT_USERNAME \
     --mount=type=secret,id=HROBOT_PASSWORD,env=HROBOT_PASSWORD \
     --mount=type=cache,target=/go/pkg/mod \

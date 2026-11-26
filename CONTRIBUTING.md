@@ -61,6 +61,7 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | `docker buildx bake build` | binary for the local platform in `./bin` |
 | `docker buildx bake docs` | regenerate `docs/` from the schema and `examples/` |
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke` | acceptance tests against the real API (not part of the default group) |
+| `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke-readonly` | the same, reading only: safe for a production account |
 
 ## Testing
 
@@ -71,5 +72,9 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | Acceptance on the real API (`TF_ACC=1`) | real Robot API through a validating proxy | manually (`docker buildx bake smoke`), safe resources only |
 
 Real API runs never order or cancel anything for real: server ordering is exercised with `test=true`.
+
+A scenario that only reads uses `testAccReadOnly` instead of `testAcc`. With `HROBOT_TEST_READONLY`
+set (`smoke-readonly`), real API runs skip the scenarios that write, and the proxy fails the test
+on any request other than `GET` without passing it on.
 
 Never run tests with wrong credentials against the real API: three failed logins block the IP for 10 minutes.

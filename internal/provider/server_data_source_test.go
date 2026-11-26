@@ -72,7 +72,7 @@ data "hrobot_servers" "all" {}
 }
 
 func TestAccServerDataSourceNotFound(t *testing.T) {
-	testAcc(t, func(_ *testing.T, provider string) resource.TestCase {
+	testAccReadOnly(t, func(_ *testing.T, provider string) resource.TestCase {
 		list := provider + `
 data "hrobot_servers" "all" {}
 `

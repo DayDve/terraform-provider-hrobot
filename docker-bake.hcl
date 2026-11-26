@@ -39,6 +39,12 @@ target "smoke" {
   ]
 }
 
+# The same tests, read-only: safe for a production account.
+target "smoke-readonly" {
+  inherits = ["smoke"]
+  args     = { HROBOT_TEST_READONLY = "1" }
+}
+
 target "build" {
   target = "binary"
   args   = { VERSION = VERSION }

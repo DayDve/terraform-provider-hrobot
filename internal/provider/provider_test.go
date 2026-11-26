@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
@@ -22,17 +23,33 @@ import (
 	"github.com/DayDve/terraform-provider-hrobot/internal/fake"
 )
 
+// envReadOnly limits real API runs to reading, e.g. on a production account: tests that
+// write are skipped there, and the proxy rejects anything but GET.
+const envReadOnly = "HROBOT_TEST_READONLY"
+
 // testAcc runs the acceptance test built by newCase against a fake Robot API and,
 // with TF_ACC set, against the real one: only for resources that are safe to create there.
 // newCase gets the provider block to prepend to the configuration of every step.
 func testAcc(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase) {
+	testAccBoth(t, newCase, true)
+}
+
+// testAccReadOnly is testAcc for scenarios that only read, so they also run with envReadOnly.
+func testAccReadOnly(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase) {
+	testAccBoth(t, newCase, false)
+}
+
+func testAccBoth(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase, writes bool) {
 	t.Parallel()
 	t.Run("fake", func(t *testing.T) {
 		testAccFake(t, newCase)
 	})
 	t.Run("robot", func(t *testing.T) {
-		if os.Getenv(resource.EnvTfAcc) == "" {
+		switch {
+		case os.Getenv(resource.EnvTfAcc) == "":
 			t.Skip("set TF_ACC=1 to run against the real Robot API")
+		case writes && os.Getenv(envReadOnly) != "":
+			t.Skip("the test writes, and " + envReadOnly + " is set")
 		}
 		t.Parallel()
 		// Credentials come from the environment, the provider block only routes through the proxy.
@@ -104,9 +121,24 @@ func startProxy(t *testing.T, target string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv(envReadOnly) != "" {
+		validated = readOnly(t, validated)
+	}
 	srv := httptest.NewServer(validated)
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// readOnly fails the test on any request but GET and does not pass it on.
+func readOnly(t *testing.T, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("%s %s blocked: %s is set", r.Method, r.URL.Path, envReadOnly)
+			api.WriteError(w, http.StatusForbidden, "READ_ONLY", "blocked by "+envReadOnly)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // testName returns a unique name for objects created by a test, easy to find if left over.
