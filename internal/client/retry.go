@@ -52,7 +52,7 @@ func (c *Client) retrying(ctx context.Context, method, path string, form url.Val
 			"error":  err.Error(),
 		})
 		if err := sleep(ctx, delay); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s %s: waiting to retry: %w", method, path, err)
 		}
 		waited += delay
 	}

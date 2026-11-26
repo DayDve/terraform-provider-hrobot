@@ -112,8 +112,8 @@ func TestRetryStopsOnCancel(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	_, err := get[item](ctx, c, "/server", "server")
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "GET /server") {
+		t.Fatalf("error = %v, want context.DeadlineExceeded for GET /server", err)
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("returned after %s, want right after the cancellation", time.Since(start))
