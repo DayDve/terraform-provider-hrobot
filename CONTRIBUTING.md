@@ -57,7 +57,7 @@ Everything runs in Docker; only Docker with buildx is required locally.
 |---|---|
 | `docker buildx bake` | lint, test and build `./bin/terraform-provider-hrobot` |
 | `docker buildx bake lint` | `golangci-lint` (formatting included) |
-| `docker buildx bake test` | `go test ./...` |
+| `docker buildx bake test` | `go test -race ./...` |
 | `docker buildx bake build` | binary for the local platform in `./bin` |
 
 ## Testing
