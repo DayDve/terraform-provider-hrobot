@@ -7,6 +7,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 )
 
 // providerModel maps the provider block.
@@ -16,17 +18,10 @@ type providerModel struct {
 	Endpoint types.String `tfsdk:"endpoint"`
 }
 
-// providerConfig is the resolved provider configuration.
-type providerConfig struct {
-	Username string
-	Password string
-	Endpoint string
-}
-
 // resolveConfig merges the provider block with the environment.
 // Precedence: attribute, then environment variable, then default.
-func resolveConfig(m providerModel, getenv func(string) string) (providerConfig, diag.Diagnostics) {
-	cfg := providerConfig{Endpoint: defaultEndpoint}
+func resolveConfig(m providerModel, getenv func(string) string) (client.Config, diag.Diagnostics) {
+	cfg := client.Config{Endpoint: defaultEndpoint}
 	var diags diag.Diagnostics
 
 	settings := []struct {

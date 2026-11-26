@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 )
 
 func TestResolveConfig(t *testing.T) {
@@ -14,25 +16,25 @@ func TestResolveConfig(t *testing.T) {
 		name    string
 		model   providerModel
 		env     map[string]string
-		want    providerConfig
+		want    client.Config
 		wantErr bool
 	}{
 		{
 			name:  "attributes only, default endpoint",
 			model: providerModel{Username: str("u"), Password: str("p"), Endpoint: null},
-			want:  providerConfig{Username: "u", Password: "p", Endpoint: defaultEndpoint},
+			want:  client.Config{Username: "u", Password: "p", Endpoint: defaultEndpoint},
 		},
 		{
 			name:  "environment only",
 			model: providerModel{Username: null, Password: null, Endpoint: null},
 			env:   map[string]string{envUsername: "eu", envPassword: "ep", envEndpoint: "http://127.0.0.1:8080"},
-			want:  providerConfig{Username: "eu", Password: "ep", Endpoint: "http://127.0.0.1:8080"},
+			want:  client.Config{Username: "eu", Password: "ep", Endpoint: "http://127.0.0.1:8080"},
 		},
 		{
 			name:  "attributes win over environment",
 			model: providerModel{Username: str("u"), Password: str("p"), Endpoint: str("https://example.test")},
 			env:   map[string]string{envUsername: "eu", envPassword: "ep", envEndpoint: "http://127.0.0.1:8080"},
-			want:  providerConfig{Username: "u", Password: "p", Endpoint: "https://example.test"},
+			want:  client.Config{Username: "u", Password: "p", Endpoint: "https://example.test"},
 		},
 		{
 			name:    "explicit empty attribute is not replaced by environment",

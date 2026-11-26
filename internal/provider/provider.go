@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+
+	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 )
 
 // defaultEndpoint is the production Robot webservice URL.
@@ -76,8 +78,10 @@ func (p *hrobotProvider) Configure(ctx context.Context, req provider.ConfigureRe
 		return
 	}
 
-	resp.ResourceData = cfg
-	resp.DataSourceData = cfg
+	cfg.Version = p.version
+	c := client.New(cfg)
+	resp.ResourceData = c
+	resp.DataSourceData = c
 }
 
 func (p *hrobotProvider) Resources(context.Context) []func() resource.Resource {
