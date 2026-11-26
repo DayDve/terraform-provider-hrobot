@@ -224,7 +224,8 @@ resource "hrobot_server" "app1" {
 reads every server of a configuration on each plan. All server reads therefore use one
 `GET /server` per provider process: concurrent reads wait for the same request, and every write
 to a server drops the cache. The list has everything the provider exposes, so `GET /server/{n}`
-(which adds only availability flags and the linked Storage Box) is not used.
+(which adds only availability flags) is not used. Unlike the docs say, the list also carries
+`linked_storagebox` (checked on an account with 90 servers).
 
 | Attribute | Robot field | Notes |
 |---|---|---|
