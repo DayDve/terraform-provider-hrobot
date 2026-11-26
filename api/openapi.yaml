@@ -12,6 +12,20 @@ servers:
 security:
   - basicAuth: []
 paths:
+  /server:
+    get:
+      summary: List servers
+      responses:
+        "200":
+          description: All servers; none is a 404 SERVER_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ServerEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
   /key:
     get:
       summary: List SSH keys
@@ -109,6 +123,69 @@ components:
       description: MD5 fingerprint of the public key.
       type: string
       pattern: "^[0-9a-f]{2}(:[0-9a-f]{2}){15}$"
+    ServerEnvelope:
+      type: object
+      required: [server]
+      properties:
+        server:
+          type: object
+          required:
+            - server_ip
+            - server_ipv6_net
+            - server_number
+            - server_name
+            - product
+            - dc
+            - traffic
+            - status
+            - cancelled
+            - paid_until
+            - ip
+            - subnet
+          properties:
+            server_ip:
+              description: Main IPv4 address; null for IPv6-only servers.
+              type: [string, "null"]
+            server_ipv6_net:
+              type: string
+            server_number:
+              type: integer
+            server_name:
+              type: string
+            product:
+              type: string
+            dc:
+              description: e.g. FSN1-DC14.
+              type: string
+            traffic:
+              description: e.g. 5 TB or unlimited.
+              type: string
+            status:
+              description: >-
+                ready, or an installation state documented as "in process"
+                and reported as "in progress" by other clients.
+              type: string
+            cancelled:
+              type: boolean
+            paid_until:
+              description: e.g. 2010-09-02.
+              type: string
+            ip:
+              description: Single IP addresses; null for none.
+              type: [array, "null"]
+              items:
+                type: string
+            subnet:
+              description: Subnets; null for none.
+              type: [array, "null"]
+              items:
+                type: object
+                required: [ip, mask]
+                properties:
+                  ip:
+                    type: string
+                  mask:
+                    type: string
     KeyEnvelope:
       type: object
       required: [key]
