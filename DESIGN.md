@@ -197,9 +197,13 @@ cannot be read back from the API.
 
 `installimage` flow: activate rescue with `authorized_keys` → reset → wait for SSH with the rescue
 host key from the activation response → upload the config and run `installimage` → reboot →
-wait for SSH with a **different** host key. Before any of it — at plan time — the provider checks
-that a key from ssh-agent / `ssh.private_key` matches one of `authorized_keys` registered in Robot
-and fails otherwise, listing local and Robot fingerprints. Keys are never uploaded implicitly.
+wait for SSH with a **different** host key.
+
+The SSH key is checked **only when the plan contains an `installimage` installation**: then, at plan
+time, a key from ssh-agent / `ssh.private_key` must match one of `authorized_keys` registered in
+Robot, otherwise the plan fails listing local and Robot fingerprints. Without such an installation
+SSH is not used at all: no agent is required and the `ssh` block may be omitted.
+Keys are never uploaded implicitly.
 
 ## Backlog (after the core is done)
 
