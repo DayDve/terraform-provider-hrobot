@@ -167,6 +167,30 @@ Out of scope: reset / Wake-on-LAN / rescue as standalone operations, traffic sta
 Storage Box, traffic warnings. Reset and rescue are used internally (reinstall) and may later be
 exposed as Terraform actions.
 
+## SSH keys: `hrobot_ssh_key`
+
+```hcl
+resource "hrobot_ssh_key" "me" {
+  name       = "me"                              # in-place rename
+  public_key = file("~/.ssh/id_ed25519.pub")     # replace
+}
+```
+
+- Attributes: `name`, `public_key`, computed `fingerprint` (the import ID). `type`, `size`,
+  `created_at` are not exposed: nothing in a configuration needs them.
+- `public_key` accepts one key in OpenSSH format and is compared by the key itself: the comment
+  and whitespace are ignored, so a `.pub` file and Robot's copy of it never show a diff.
+  The key is sent to Robot without the comment.
+- `fingerprint` (MD5, `aa:bb:...`, as Robot computes it) is calculated from `public_key` at plan
+  time, so resources referring to the key see the real value in the plan.
+- Create checks `GET /key/{fingerprint}` first and fails with an import hint if the key is
+  already in Robot: adopting it silently would let `destroy` delete a key Terraform never created.
+  If the `POST` fails without an answer from the API, the key is looked up again and, when found,
+  taken into state (it did not exist before the request).
+- Data sources: `hrobot_ssh_key` by exactly one of `fingerprint` or `name` (several keys with the
+  same name are an error), `hrobot_ssh_keys` lists all keys.
+- Safe for the real API: tests generate a throwaway key named `tf-acc-...`.
+
 ## Servers: `hrobot_server` and `hrobot_auction_server`
 
 The central and most dangerous resources. They share reading, renaming, cancellation, import and
