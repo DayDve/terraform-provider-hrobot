@@ -47,6 +47,11 @@ linters:
           - dupl
           - funlen
           - goconst
+      # terraform-plugin-framework interfaces take their requests by value.
+      - path: internal/provider/
+        linters:
+          - gocritic
+        text: hugeParam
 
 formatters:
   enable:
