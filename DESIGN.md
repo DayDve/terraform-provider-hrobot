@@ -76,6 +76,10 @@ the docs differ from reality — consult it when writing the spec.
   The first request of a client goes alone while the others wait for it; after a `401` every
   further request fails fast without reaching the API, so a wrong password costs exactly one
   failed login per run.
+- **Orders.** Robot answers `401` to every `/order/...` request, catalogs included, until
+  ordering is enabled in Robot (Administration → Settings → Web Service Settings → Ordering).
+  Before its first order request a client proves the credentials with `GET /key`; a `401` from
+  `/order/...` then means ordering is disabled, says so, and does not close the auth gate.
 - **Rate limit wait.** The API tells the limit and window but not when the window frees up.
   Backoff 5, 10, 20, 40, 60, 60… seconds, at most **2 minutes** in total (a constant), then an
   error naming the limit and the endpoint.
@@ -245,6 +249,14 @@ Box still served by Robot, the free BX10, cannot be created through the API).
 
 Data sources: `hrobot_server` by `server_number`, `hrobot_servers` lists all servers.
 
+### Products
+
+`hrobot_server_products` lists the standard products for ordering (`GET /order/server/product`)
+as a map by product ID, e.g. `products["AX42"]`: `name`, `description`, `traffic`, `dists`
+(installable images, also used to check `os.dist`), `locations`, `addons` (`id`, `name`, `min`,
+`max`). Prices are not exposed: nothing in a configuration decides on them. Auction lots are
+given by their ID, without automatic selection.
+
 ### Lifecycle
 
 | Operation | API | Switch |
@@ -260,7 +272,7 @@ Data sources: `hrobot_server` by `server_number`, `hrobot_servers` lists all ser
 
 | Attribute | On change |
 |---|---|
-| `product_id`, `location` | **replace** (cancel + order) |
+| `product_id`, `location` | `hrobot_server`: **replace** (cancel + order); `hrobot_auction_server`: order-only, ignored after create (the lot is gone once bought) |
 | `name` | in-place rename |
 | `os` block | in-place OS reinstall (see below) |
 | `addons` | order-only, ignored after create |
@@ -348,7 +360,6 @@ Keys are never uploaded implicitly.
 
 ## Backlog (after the core is done)
 
-- Auction lot auto-selection by a filter (datacenter, CPU, RAM, disks, max price).
 - Terraform actions for reset / rescue.
 - Standalone fake server binary (`cmd/hrobot-fake`) for manual `terraform apply` runs.
 - Detect OS reinstalls done through Robot: compare the host key of `GET /boot/{n}/linux/last`
