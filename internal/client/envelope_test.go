@@ -57,6 +57,13 @@ func TestGetMissingEnvelopeKey(t *testing.T) {
 	}
 }
 
+func TestListMissingEnvelopeKey(t *testing.T) {
+	c := newTestClient(t, respond(200, `[{"key":{"name":"a"}},{"other":{}}]`))
+	if _, err := list[item](context.Background(), c, "/key", "key"); err == nil {
+		t.Fatal("list() succeeded on an item without the envelope key")
+	}
+}
+
 func TestGetReturnsAPIError(t *testing.T) {
 	c := newTestClient(t, respond(404, `{"error":{"status":404,"code":"NOT_FOUND","message":"Key not found"}}`))
 	_, err := get[item](context.Background(), c, "/key/fp", "key")

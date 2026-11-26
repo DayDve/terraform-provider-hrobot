@@ -34,7 +34,11 @@ func list[T any](ctx context.Context, c *Client, path, key string) ([]T, error) 
 	}
 	items := make([]T, 0, len(wrapped))
 	for _, w := range wrapped {
-		items = append(items, w[key])
+		item, err := unwrap(w, key, http.MethodGet, path)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
 	return items, nil
 }
@@ -53,17 +57,21 @@ func call[T any](ctx context.Context, c *Client, method, path string, form url.V
 	if err != nil {
 		return zero, err
 	}
-	item, ok := wrapped[key]
-	if !ok {
-		return zero, fmt.Errorf("%s %s: response has no %q object", method, path, key)
-	}
-	return item, nil
+	return unwrap(wrapped, key, method, path)
 }
 
 // exec sends a request whose response carries nothing of interest.
 func exec(ctx context.Context, c *Client, method, path string, form url.Values) error {
 	_, err := c.do(ctx, method, path, form)
 	return err
+}
+
+func unwrap[T any](wrapped map[string]T, key, method, path string) (T, error) {
+	item, ok := wrapped[key]
+	if !ok {
+		return item, fmt.Errorf("%s %s: response has no %q object", method, path, key)
+	}
+	return item, nil
 }
 
 func unmarshal[T any](data []byte, method, path string) (T, error) {
