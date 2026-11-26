@@ -31,7 +31,7 @@ func TestFakeRejectsWrongCredentials(t *testing.T) {
 }
 
 func TestFakeReportsRoutesOutsideTheSpec(t *testing.T) {
-	status, violations := serveFake(t, "/key", Username, Password)
+	status, violations := serveFake(t, "/nonexistent", Username, Password)
 	if status != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", status)
 	}

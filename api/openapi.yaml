@@ -11,13 +11,93 @@ servers:
   - url: https://robot-ws.your-server.de
 security:
   - basicAuth: []
-paths: {}
+paths:
+  /key:
+    get:
+      summary: List SSH keys
+      responses:
+        "200":
+          description: All keys; none is a 404 NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KeyEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Add an SSH key
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name, data]
+              properties:
+                name:
+                  type: string
+                data:
+                  description: Public key in OpenSSH or SSH2 format.
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/Key"
+        default:
+          description: 409 KEY_ALREADY_EXISTS, 500 KEY_CREATE_FAILED, ...
+          $ref: "#/components/responses/Error"
+  /key/{fingerprint}:
+    parameters:
+      - name: fingerprint
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/Fingerprint"
+    get:
+      summary: Get an SSH key
+      responses:
+        "200":
+          $ref: "#/components/responses/Key"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Rename an SSH key
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Key"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Delete an SSH key
+      responses:
+        "200":
+          description: Deleted; the body is empty.
+        default:
+          description: 404 NOT_FOUND, 500 KEY_DELETE_FAILED, ...
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     basicAuth:
       type: http
       scheme: basic
   responses:
+    Key:
+      description: The key.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/KeyEnvelope"
     Error:
       description: Any error. A collection that is empty is reported as 404 too.
       content:
@@ -25,6 +105,33 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    Fingerprint:
+      description: MD5 fingerprint of the public key.
+      type: string
+      pattern: "^[0-9a-f]{2}(:[0-9a-f]{2}){15}$"
+    KeyEnvelope:
+      type: object
+      required: [key]
+      properties:
+        key:
+          type: object
+          required: [name, fingerprint, type, size, data, created_at]
+          properties:
+            name:
+              type: string
+            fingerprint:
+              $ref: "#/components/schemas/Fingerprint"
+            type:
+              description: ED25519, RSA, ECDSA, ...
+              type: string
+            size:
+              type: integer
+            data:
+              description: Public key in OpenSSH format.
+              type: string
+            created_at:
+              description: e.g. 2021-12-31 23:59:59.
+              type: string
     Error:
       type: object
       required: [error]
