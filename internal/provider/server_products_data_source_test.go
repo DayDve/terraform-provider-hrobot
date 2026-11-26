@@ -18,11 +18,11 @@ data "hrobot_server_products" "all" {}
 func TestAccServerProductsDataSource(t *testing.T) {
 	products := fake.WithProducts(
 		fake.Product{
-			ID: "AX42-1", Name: "AX42", Description: []string{"64 GB RAM", "2 x 512 GB NVMe"}, Traffic: "unlimited",
+			ID: "AX42-1", Name: "Dedicated Server AX42-1", Description: []string{"64 GB RAM", "2 x 512 GB NVMe"}, Traffic: "unlimited",
 			Dists: []string{"Rescue system", "Debian 13 base"}, Locations: []string{"FSN1", "HEL1"},
 			Addons: []fake.Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
 		},
-		fake.Product{ID: "AX42-2", Name: "AX42", Description: []string{}, Dists: []string{}, Locations: []string{}, Addons: []fake.Addon{}},
+		fake.Product{ID: "AX42-2", Name: "Dedicated Server AX42-2", Description: []string{}, Dists: []string{}, Locations: []string{}, Addons: []fake.Addon{}},
 	)
 	strs := func(values ...string) knownvalue.Check {
 		checks := make([]knownvalue.Check, len(values))
@@ -32,7 +32,7 @@ func TestAccServerProductsDataSource(t *testing.T) {
 		return knownvalue.ListExact(checks)
 	}
 	want := knownvalue.ObjectExact(map[string]knownvalue.Check{
-		"name":        knownvalue.StringExact("AX42"),
+		"name":        knownvalue.StringExact("Dedicated Server AX42-1"),
 		"description": strs("64 GB RAM", "2 x 512 GB NVMe"),
 		"traffic":     knownvalue.StringExact("unlimited"),
 		"dists":       strs("Rescue system", "Debian 13 base"),

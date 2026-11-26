@@ -67,7 +67,7 @@ func (d *serverProductsDataSource) Schema(_ context.Context, _ datasource.Schema
 					"variants differ in their description.",
 				Computed: true,
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"name":        computedString("Product name, e.g. `AX42`."),
+					"name":        computedString("Product name, e.g. `Dedicated Server AX42-1`."),
 					"description": computedStrings("Hardware, one item per line."),
 					"traffic":     computedString("Included traffic, e.g. `unlimited`."),
 					"dists":       computedStrings("Images Hetzner can install, e.g. `Debian 13 base`."),

@@ -4,6 +4,6 @@ data "hrobot_server_products" "all" {}
 output "ax42_variants" {
   value = {
     for id, p in data.hrobot_server_products.all.products : id => p.description
-    if p.name == "AX42"
+    if startswith(id, "AX42-")
   }
 }

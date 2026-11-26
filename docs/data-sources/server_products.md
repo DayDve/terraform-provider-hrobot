@@ -19,7 +19,7 @@ data "hrobot_server_products" "all" {}
 output "ax42_variants" {
   value = {
     for id, p in data.hrobot_server_products.all.products : id => p.description
-    if p.name == "AX42"
+    if startswith(id, "AX42-")
   }
 }
 ```
@@ -40,7 +40,7 @@ Read-Only:
 - `description` (List of String) Hardware, one item per line.
 - `dists` (List of String) Images Hetzner can install, e.g. `Debian 13 base`.
 - `locations` (List of String) Locations the product can be ordered in, e.g. `FSN1`.
-- `name` (String) Product name, e.g. `AX42`.
+- `name` (String) Product name, e.g. `Dedicated Server AX42-1`.
 - `traffic` (String) Included traffic, e.g. `unlimited`.
 
 <a id="nestedatt--products--addons"></a>
