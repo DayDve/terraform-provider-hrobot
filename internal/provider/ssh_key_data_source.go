@@ -16,7 +16,7 @@ import (
 var _ datasource.DataSourceWithConfigValidators = (*sshKeyDataSource)(nil)
 
 type sshKeyDataSource struct {
-	client *client.Client
+	dataSourceClient
 }
 
 // NewSSHKeyDataSource returns the hrobot_ssh_key data source.
@@ -60,10 +60,6 @@ func (d *sshKeyDataSource) ConfigValidators(context.Context) []datasource.Config
 	return []datasource.ConfigValidator{
 		datasourcevalidator.ExactlyOneOf(path.MatchRoot("fingerprint"), path.MatchRoot("name")),
 	}
-}
-
-func (d *sshKeyDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, _ *datasource.ConfigureResponse) {
-	d.client, _ = req.ProviderData.(*client.Client) // nil until the provider is configured
 }
 
 func (d *sshKeyDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {

@@ -5,8 +5,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
-
-	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 )
 
 type sshKeysModel struct {
@@ -14,7 +12,7 @@ type sshKeysModel struct {
 }
 
 type sshKeysDataSource struct {
-	client *client.Client
+	dataSourceClient
 }
 
 // NewSSHKeysDataSource returns the hrobot_ssh_keys data source.
@@ -37,10 +35,6 @@ func (d *sshKeysDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			},
 		},
 	}
-}
-
-func (d *sshKeysDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, _ *datasource.ConfigureResponse) {
-	d.client, _ = req.ProviderData.(*client.Client) // nil until the provider is configured
 }
 
 func (d *sshKeysDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
