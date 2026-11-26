@@ -79,7 +79,7 @@ the docs differ from reality — consult it when writing the spec.
 | `ssh.agent` | — | use ssh-agent (`SSH_AUTH_SOCK`), default `true` |
 | `ssh.private_key` | — | optional, sensitive |
 
-SSH is needed only for `installimage` installations. Like a provisioner `connection` block,
+SSH is needed only for operations over SSH: `installimage` installations and password changes. Like a provisioner `connection` block,
 provider configuration is never stored in state, so the private key does not leak there.
 
 ### Safety switches
@@ -199,10 +199,11 @@ cannot be read back from the API.
 host key from the activation response → upload the config and run `installimage` → reboot →
 wait for SSH with a **different** host key.
 
-The SSH key is checked **only when the plan contains an `installimage` installation**: then, at plan
-time, a key from ssh-agent / `ssh.private_key` must match one of `authorized_keys` registered in
-Robot, otherwise the plan fails listing local and Robot fingerprints. Without such an installation
-SSH is not used at all: no agent is required and the `ssh` block may be omitted.
+The SSH key is checked **only when the plan contains an operation that needs SSH** — an
+`installimage` installation or a password change (backlog). Then, at plan time, a key from
+ssh-agent / `ssh.private_key` must match one of `authorized_keys` registered in Robot, otherwise
+the plan fails listing local and Robot fingerprints. Without such an operation SSH is not used at
+all: no agent is required and the `ssh` block may be omitted.
 Keys are never uploaded implicitly.
 
 ## Backlog (after the core is done)
