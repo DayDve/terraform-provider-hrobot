@@ -35,6 +35,8 @@ type Client struct {
 	http      *http.Client
 	retry     retryPolicy
 	gate      authGate
+
+	serverCache serverCache
 }
 
 // New returns a client for the given configuration.
