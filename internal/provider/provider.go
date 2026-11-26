@@ -40,24 +40,27 @@ func (p *hrobotProvider) Metadata(_ context.Context, _ provider.MetadataRequest,
 
 func (p *hrobotProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages Hetzner Robot resources: dedicated servers, SSH keys, vSwitches, firewalls and reverse DNS.",
+		MarkdownDescription: "Manages Hetzner Robot resources: dedicated servers, SSH keys, vSwitches, firewalls and reverse DNS.",
 		Attributes: map[string]schema.Attribute{
 			"username": schema.StringAttribute{
-				Description: "Robot webservice username. Can also be set with the " + envUsername + " environment variable.",
-				Optional:    true,
+				MarkdownDescription: "Robot webservice username." + envHint(envUsername),
+				Optional:            true,
 			},
 			"password": schema.StringAttribute{
-				Description: "Robot webservice password. Can also be set with the " + envPassword + " environment variable.",
-				Optional:    true,
-				Sensitive:   true,
+				MarkdownDescription: "Robot webservice password." + envHint(envPassword),
+				Optional:            true,
+				Sensitive:           true,
 			},
 			"endpoint": schema.StringAttribute{
-				Description: "Robot webservice URL. Defaults to " + defaultEndpoint +
-					". Can also be set with the " + envEndpoint + " environment variable.",
-				Optional: true,
+				MarkdownDescription: "Robot webservice URL. Defaults to `" + defaultEndpoint + "`." + envHint(envEndpoint),
+				Optional:            true,
 			},
 		},
 	}
+}
+
+func envHint(env string) string {
+	return " Can also be set with the `" + env + "` environment variable."
 }
 
 func (p *hrobotProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
