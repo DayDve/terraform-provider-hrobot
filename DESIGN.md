@@ -76,6 +76,11 @@ the docs differ from reality — consult it when writing the spec.
 | `username` | `HROBOT_USERNAME` | webservice user |
 | `password` | `HROBOT_PASSWORD` | sensitive |
 | `endpoint` | `HROBOT_ENDPOINT` | default `https://robot-ws.your-server.de`; used by tests |
+| `ssh.agent` | — | use ssh-agent (`SSH_AUTH_SOCK`), default `true` |
+| `ssh.private_key` | — | optional, sensitive |
+
+SSH is needed only for `installimage` installations. Like a provisioner `connection` block,
+provider configuration is never stored in state, so the private key does not leak there.
 
 ### Safety switches
 
@@ -86,7 +91,7 @@ provider fails **at plan time** with a clear error, never in the middle of an ap
 |---|---|---|
 | `HROBOT_ALLOW_SERVER_ORDER=true` | ordering a server (create, replace) | costs money |
 | `HROBOT_ALLOW_SERVER_CANCEL=true` | cancelling a server (destroy, replace) | destroys the server |
-| `HROBOT_ALLOW_SERVER_REINSTALL=true` | OS reinstall | wipes the disks |
+| `HROBOT_ALLOW_SERVER_REINSTALL=true` | changing the `os` block, or adding it to an existing server | wipes the disks |
 
 Import, reads and non-destructive updates (e.g. server name) never require a switch.
 To stop managing a server without cancelling it, use a `removed` block with
@@ -97,7 +102,8 @@ To stop managing a server without cancelling it, use a `removed` block with
 | Resource | Data sources | API |
 |---|---|---|
 | `hrobot_ssh_key` | `hrobot_ssh_key`, `hrobot_ssh_keys` | `/key` |
-| `hrobot_server` | `hrobot_server`, `hrobot_servers`, `hrobot_server_products` | `/server`, `/order/server*`, `/boot/{n}/linux`, `/reset` |
+| `hrobot_server` | `hrobot_server`, `hrobot_servers`, `hrobot_server_products` | `/server`, `/order/server`, `/boot/{n}/linux`, `/boot/{n}/rescue`, `/reset` |
+| `hrobot_auction_server` | `hrobot_auction_products` | `/order/server_market`, the rest as above |
 | `hrobot_vswitch` | `hrobot_vswitch` | `/vswitch` |
 | `hrobot_firewall` | — | `/firewall/{n}` |
 | `hrobot_rdns` | — | `/rdns` |
@@ -109,47 +115,96 @@ Out of scope: reset / Wake-on-LAN / rescue as standalone operations, traffic sta
 Storage Box, traffic warnings. Reset and rescue are used internally (reinstall) and may later be
 exposed as Terraform actions.
 
-## `hrobot_server`
+## Servers: `hrobot_server` and `hrobot_auction_server`
 
-The central and most dangerous resource; it gets the most careful design.
+The central and most dangerous resources. They share reading, renaming, cancellation, import and
+OS installation; they differ only in how the server is ordered.
+
+| | `hrobot_server` | `hrobot_auction_server` |
+|---|---|---|
+| Order | `POST /order/server/transaction` | `POST /order/server_market/transaction` |
+| `product_id` | product name, e.g. `AX42` | Server AuctionID (integer), copied from the auction page |
+| Order parameters | `product_id`, `location`, `addons` | `product_id`, `addons` |
+| Billing | — | hourly with a monthly cap |
+
+```hcl
+resource "hrobot_server" "app1" {
+  product_id = "AX42"
+  location   = "FSN1"
+  name       = "app1"
+
+  os {
+    dist            = "Ubuntu 24.04 LTS base"        # installed by Hetzner
+    # installimage  = file("installimage/app.conf")  # OR our own installimage config
+    authorized_keys = [hrobot_ssh_key.me.fingerprint]
+  }
+}
+```
 
 ### Lifecycle
 
 | Operation | API | Switch |
 |---|---|---|
-| Create | `POST /order/server/transaction` (or `server_market`), poll `GET .../transaction/{id}` until `ready` | ORDER |
+| Create | order → poll `GET .../transaction/{id}` until `ready` → OS installation if `os` is set | ORDER |
 | Read | `GET /server/{n}` | — |
 | Rename | `POST /server/{n}` (`server_name`) | — |
-| Reinstall OS | `POST /boot/{n}/linux` → `POST /reset/{n}` → wait | REINSTALL |
+| OS (re)install | see below | REINSTALL (not on create) |
 | Delete | `POST /server/{n}/cancellation` | CANCEL |
-| Import | `GET /server/{n}`, `GET /boot/{n}/linux/last` | — |
+| Import | `GET /server/{n}` | — |
 
 ### Attribute semantics
 
-| Attribute | Kind | On change |
-|---|---|---|
-| `product_id`, `location` | order parameters, readable back from `GET /server` | **replace** (cancel + order) |
-| `server_name` | updatable | in-place rename |
-| `dist` | OS installation parameter | **in-place reinstall** |
-| `authorized_keys` | used on order and reinstall only | stored, no API call; applied on the next reinstall |
-| `addons` | order-only | ignored after create |
-| `password` | order-only, sensitive | ignored for now (see backlog) |
-| `cancellation_date`, `reserve_location` | used on destroy only | stored, no API call |
-| `server_number`, `server_ip`, `server_ipv6_net`, `transaction_id`, `host_keys` | computed | — |
+| Attribute | On change |
+|---|---|
+| `product_id`, `location` | **replace** (cancel + order) |
+| `name` | in-place rename |
+| `os` block | in-place OS reinstall (see below) |
+| `addons`, `password` | order-only, ignored after create (password change: see backlog) |
+| `cancellation_date` (default `now`), `reserve_location` | used on destroy only |
+| `server_number`, `server_ip`, `server_ipv6_net`, `transaction_id` | computed |
 
-- `lang` is not exposed: Linux images offer only `en`, which the client always sends.
-  Add an optional attribute only if a real choice ever appears.
 - Ordering is resumable: the transaction ID is persisted in state as soon as the order is
   accepted, so an interrupted apply resumes waiting instead of ordering a second server.
-- Provisioning may take from minutes to days: create / reinstall timeouts are configurable.
-- Reinstall completion: the boot config becomes inactive after the reset; then wait until SSH
-  answers with the host key returned on activation (details settled in the iteration).
-- After import, OS parameters come from `GET /boot/{n}/linux/last`. If there is no record
-  (e.g. installed manually), the first plan adopts the configured values **without** a reinstall.
+- Provisioning may take from minutes to days: create / install timeouts are configurable.
+- Cancellation defaults to `now` for both resources. If the API reports a later
+  `earliest_cancellation_date`, destroy fails with a clear error.
+
+### OS installation: the `os` block
+
+Installation is an action, not an infrastructure object, so it is an optional block of the
+server, not a resource. The block records the installation Terraform performed; the OS itself
+cannot be read back from the API.
+
+- Exactly one of `dist` (Hetzner installs) or `installimage` (our config: RAID, partitions,
+  extra disks bought with the server). `authorized_keys` — fingerprints of keys stored in Robot.
+
+| Case | Mechanism |
+|---|---|
+| Create with `dist` | `dist` is passed with the order |
+| Create with `installimage` | order → rescue → `installimage` over SSH → reboot |
+| Change of `dist` | `POST /boot/{n}/linux` → `POST /reset/{n}` → wait |
+| Change of `installimage` | rescue → `installimage` over SSH → reboot |
+| `os` added to an existing server (e.g. after import) | treated as a reinstall |
+| `os` removed | nothing happens |
+| only `authorized_keys` changed | nothing happens; applied on the next install |
+
+- After import the block is empty in state, so an imported server with an `os` block in the
+  configuration fails at plan time unless REINSTALL is allowed: configuration and reality never
+  silently diverge.
+- A failed installation leaves the previous `os` value in state; the next apply retries it.
+- Reinstalls done outside Terraform are not detected (documented limitation).
+- `lang` is not exposed: Linux images offer only `en`, which the client always sends.
+
+`installimage` flow: activate rescue with `authorized_keys` → reset → wait for SSH with the rescue
+host key from the activation response → upload the config and run `installimage` → reboot →
+wait for SSH with a **different** host key. Before any of it — at plan time — the provider checks
+that a key from ssh-agent / `ssh.private_key` matches one of `authorized_keys` registered in Robot
+and fails otherwise, listing local and Robot fingerprints. Keys are never uploaded implicitly.
 
 ## Backlog (after the core is done)
 
-- Password change for `hrobot_server`, synthetically: activate rescue with a chosen key → reset →
+- Auction lot auto-selection by a filter (datacenter, CPU, RAM, disks, max price).
+- Password change for servers, synthetically: activate rescue with a chosen key → reset →
   wait for reboot → reset the root password over SSH → reboot. Likely as a write-only attribute.
 - Terraform actions for reset / rescue.
 - `hrobot_failover`. Runtime switching (keepalived and the like) fights with Terraform:
