@@ -40,9 +40,13 @@ func TestAccServerDataSources(t *testing.T) {
 		"status":    knownvalue.StringExact("ready"),
 		"cancelled": knownvalue.Bool(false),
 	})
-	db := knownvalue.ObjectPartial(map[string]knownvalue.Check{
+	db := knownvalue.ObjectExact(map[string]knownvalue.Check{
 		"server_number": knownvalue.Int64Exact(111),
+		"name":          knownvalue.StringExact("db"),
+		"product":       knownvalue.StringExact("Server Auction"),
+		"datacenter":    knownvalue.StringExact("HEL1-DC2"),
 		"ipv4_address":  knownvalue.Null(),
+		"ipv6_network":  knownvalue.StringExact("2001:db8:2::"),
 		"ips":           knownvalue.ListSizeExact(0),
 		"subnets":       knownvalue.ListSizeExact(0),
 		"status":        knownvalue.StringExact("in process"),
