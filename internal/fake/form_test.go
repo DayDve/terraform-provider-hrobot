@@ -19,6 +19,7 @@ components:
       properties:
         name: {type: string}
         port: {type: integer}
+        ratio: {type: number}
         active: {type: [boolean, "null"]}
         authorized_key: {type: array, items: {type: string}}
         rules:
@@ -50,8 +51,8 @@ func TestDecodeForm(t *testing.T) {
 	}{
 		{
 			name: "scalars are typed by the schema",
-			form: "name=web&port=22&active=true",
-			want: map[string]any{"name": "web", "port": int64(22), "active": true},
+			form: "name=web&port=22&ratio=1.5&active=true",
+			want: map[string]any{"name": "web", "port": int64(22), "ratio": 1.5, "active": true},
 		},
 		{
 			name: "array with empty brackets",
@@ -95,7 +96,14 @@ func TestDecodeFormErrors(t *testing.T) {
 		"name=a&name=b",                    // repeated plain key
 		"rules[input]=x&rules[input][0]=y", // value and structure at once
 		"rules[input][5][name]=x",          // gap in indices
-		"rules[input=x",                    // malformed brackets
+		"rules[input][-1][name]=x",         // negative index
+		"authorized_key[foo]=a",            // non-numeric index of an array
+		"rules[input][][name]=x",           // empty brackets in the middle
+		"rules[input=x",                    // unclosed bracket
+		"a[b]c=x",                          // text after a bracket
+		"a[b[c]]=x",                        // nested bracket
+		"[a]=x",                            // no name
+		"a]b=x",                            // closing bracket in the name
 	} {
 		if _, err := decodeForm(strings.NewReader(form), nil, formSchema(t), nil); err == nil {
 			t.Errorf("decodeForm(%q) succeeded", form)

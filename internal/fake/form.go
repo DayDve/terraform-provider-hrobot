@@ -44,12 +44,17 @@ func decodeForm(body io.Reader, _ http.Header, schema *openapi3.SchemaRef, _ ope
 			}
 		}
 	}
-	return shape(tree, schema.Value)
+	return shape(tree, schemaOf(schema))
 }
 
 // splitKey splits "rules[input][0][name]" into [rules input 0 name] and "key[]" into [key ""].
+// Empty brackets are accepted only at the end: in the middle their meaning would depend
+// on the order of the fields, and Robot uses explicit indices there.
 func splitKey(key string) ([]string, error) {
 	name, rest, found := strings.Cut(key, "[")
+	if name == "" || strings.ContainsRune(name, ']') {
+		return nil, fmt.Errorf("malformed form field %q", key)
+	}
 	path := []string{name}
 	if !found {
 		return path, nil
@@ -60,8 +65,12 @@ func splitKey(key string) ([]string, error) {
 		if rest[0] != '[' || end < 0 {
 			return nil, fmt.Errorf("malformed form field %q", key)
 		}
-		path = append(path, rest[1:end])
+		seg := rest[1:end]
 		rest = rest[end+1:]
+		if strings.ContainsRune(seg, '[') || (seg == "" && rest != "") {
+			return nil, fmt.Errorf("malformed form field %q", key)
+		}
+		path = append(path, seg)
 	}
 	return path, nil
 }
