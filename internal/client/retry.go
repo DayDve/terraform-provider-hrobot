@@ -33,8 +33,8 @@ func (p retryPolicy) delay(attempt int) time.Duration {
 	return min(p.baseDelay<<attempt, p.maxDelay)
 }
 
-// do sends a request, repeating it while the failure is retryable and the budget lasts.
-func (c *Client) do(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
+// retrying sends a request, repeating it while the failure is retryable and the budget lasts.
+func (c *Client) retrying(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
 	var waited time.Duration
 	for attempt := 0; ; attempt++ {
 		data, err := c.roundTrip(ctx, method, path, form)

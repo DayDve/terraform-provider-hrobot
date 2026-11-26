@@ -34,6 +34,7 @@ type Client struct {
 	userAgent string
 	http      *http.Client
 	retry     retryPolicy
+	gate      authGate
 }
 
 // New returns a client for the given configuration.
@@ -48,8 +49,19 @@ func New(cfg Config) *Client {
 	}
 }
 
+// do sends a request through the auth gate and the retry loop and returns the
+// body of a successful response. A nil form sends no body.
+func (c *Client) do(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
+	probing, err := c.gate.enter(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	data, err := c.retrying(ctx, method, path, form)
+	c.gate.leave(probing, err)
+	return data, err
+}
+
 // roundTrip sends one request and returns the body of a successful response.
-// A nil form sends no body.
 func (c *Client) roundTrip(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
 	var body io.Reader
 	if form != nil {
