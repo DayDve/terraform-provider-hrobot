@@ -1,0 +1,88 @@
+package client
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-log/tflog"
+)
+
+const (
+	requestTimeout = 60 * time.Second
+	maxBodySize    = 10 << 20
+)
+
+// Config holds what is needed to talk to the Robot API.
+type Config struct {
+	Endpoint string
+	Username string
+	Password string
+	// Version of the provider, reported in the User-Agent header.
+	Version string
+}
+
+// Client calls the Robot API. It is safe for concurrent use.
+type Client struct {
+	endpoint  string
+	username  string
+	password  string
+	userAgent string
+	http      *http.Client
+}
+
+// New returns a client for the given configuration.
+func New(cfg Config) *Client {
+	return &Client{
+		endpoint:  strings.TrimRight(cfg.Endpoint, "/"),
+		username:  cfg.Username,
+		password:  cfg.Password,
+		userAgent: "terraform-provider-hrobot/" + cfg.Version,
+		http:      &http.Client{Timeout: requestTimeout},
+	}
+}
+
+// do sends one request and returns the body of a successful response.
+// A nil form sends no body.
+func (c *Client) do(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, body)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	req.SetBasicAuth(c.username, c.password)
+	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("Accept", "application/json")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+
+	start := time.Now()
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }() // the body is fully read; a close error changes nothing
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize))
+	tflog.Debug(ctx, "Robot API request", map[string]any{
+		"method":      method,
+		"path":        path,
+		"status":      resp.StatusCode,
+		"duration_ms": time.Since(start).Milliseconds(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: reading response: %w", method, path, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, parseError(method, path, resp.StatusCode, data)
+	}
+	return data, nil
+}
