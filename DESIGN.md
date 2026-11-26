@@ -79,7 +79,7 @@ the docs differ from reality — consult it when writing the spec.
 | `ssh.agent` | — | use ssh-agent (`SSH_AUTH_SOCK`), default `true` |
 | `ssh.private_key` | — | optional, sensitive |
 
-SSH is needed only for operations over SSH: `installimage` installations and password changes. Like a provisioner `connection` block,
+SSH is needed only for `installimage` installations. Like a provisioner `connection` block,
 provider configuration is never stored in state, so the private key does not leak there.
 
 ### Safety switches
@@ -159,7 +159,7 @@ resource "hrobot_server" "app1" {
 | `product_id`, `location` | **replace** (cancel + order) |
 | `name` | in-place rename |
 | `os` block | in-place OS reinstall (see below) |
-| `addons`, `password` | order-only, ignored after create (password change: see backlog) |
+| `addons` | order-only, ignored after create |
 | `cancellation_date` (default `now`), `reserve_location` | used on destroy only |
 | `server_number`, `server_ip`, `server_ipv6_net`, `transaction_id` | computed |
 
@@ -176,7 +176,8 @@ server, not a resource. The block records the installation Terraform performed; 
 cannot be read back from the API.
 
 - Exactly one of `dist` (Hetzner installs) or `installimage` (our config: RAID, partitions,
-  extra disks bought with the server). `authorized_keys` — fingerprints of keys stored in Robot.
+  extra disks bought with the server).
+- `authorized_keys` (**required**) — fingerprints of keys stored in Robot.
 
 | Case | Mechanism |
 |---|---|
@@ -195,22 +196,29 @@ cannot be read back from the API.
 - Reinstalls done outside Terraform are not detected (documented limitation).
 - `lang` is not exposed: Linux images offer only `en`, which the client always sends.
 
+#### Root password
+
+There is no password attribute; the root password is never set by Terraform.
+`installimage` disables it whenever SSH keys are present (rescue activated with keys): root gets
+`*` in `/etc/shadow` and `PermitRootLogin without-password`. Without keys it would copy the
+Hetzner-generated rescue password into the new system — hence `authorized_keys` is required and
+`FORCE_PASSWORD` is not supported. Orders pass `authorized_key[]`, never `password`.
+Whether Hetzner's own `dist` installation leaves a password when keys are given is to be checked
+on a live server. A password, if really needed, is set as a hash via `user_data`.
+
 `installimage` flow: activate rescue with `authorized_keys` → reset → wait for SSH with the rescue
 host key from the activation response → upload the config and run `installimage` → reboot →
 wait for SSH with a **different** host key.
 
-The SSH key is checked **only when the plan contains an operation that needs SSH** — an
-`installimage` installation or a password change (backlog). Then, at plan time, a key from
-ssh-agent / `ssh.private_key` must match one of `authorized_keys` registered in Robot, otherwise
-the plan fails listing local and Robot fingerprints. Without such an operation SSH is not used at
-all: no agent is required and the `ssh` block may be omitted.
+The SSH key is checked **only when the plan contains an `installimage` installation**: then, at
+plan time, a key from ssh-agent / `ssh.private_key` must match one of `authorized_keys` registered
+in Robot, otherwise the plan fails listing local and Robot fingerprints. Without such an
+installation SSH is not used at all: no agent is required and the `ssh` block may be omitted.
 Keys are never uploaded implicitly.
 
 ## Backlog (after the core is done)
 
 - Auction lot auto-selection by a filter (datacenter, CPU, RAM, disks, max price).
-- Password change for servers, synthetically: activate rescue with a chosen key → reset →
-  wait for reboot → reset the root password over SSH → reboot. Likely as a write-only attribute.
 - Terraform actions for reset / rescue.
 - `hrobot_failover`. Runtime switching (keepalived and the like) fights with Terraform:
   document `ignore_changes = [active_server_ip]`.
