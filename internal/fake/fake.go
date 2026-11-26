@@ -3,6 +3,8 @@ package fake
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"testing"
 
 	"github.com/DayDve/terraform-provider-hrobot/api"
 )
@@ -21,11 +23,25 @@ type Fake struct {
 // New returns a fake that reports spec violations to onViolation; tests pass t.Errorf.
 func New(ctx context.Context, onViolation func(error)) (*Fake, error) {
 	mux := http.NewServeMux()
+	registerKeys(mux)
 	validated, err := api.NewValidator(ctx, mux, onViolation)
 	if err != nil {
 		return nil, err
 	}
 	return &Fake{handler: basicAuth(validated)}, nil
+}
+
+// Start serves a new fake until the end of the test and returns its URL.
+// Spec violations fail the test.
+func Start(t testing.TB) string {
+	t.Helper()
+	f, err := New(t.Context(), func(err error) { t.Errorf("fake Robot API: %v", err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
