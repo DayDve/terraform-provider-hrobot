@@ -1,0 +1,57 @@
+openapi: 3.1.0
+info:
+  title: Hetzner Robot webservice
+  version: "1"
+  description: >-
+    The Robot webservice endpoints used by terraform-provider-hrobot, written by hand from
+    https://robot.hetzner.com/doc/webservice/en.html and corrected where the API behaves
+    differently from its documentation. Request bodies are application/x-www-form-urlencoded
+    with PHP-style keys (key[]=a, rules[input][0][name]=x) and are described as nested objects.
+servers:
+  - url: https://robot-ws.your-server.de
+security:
+  - basicAuth: []
+paths: {}
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+  responses:
+    Error:
+      description: Any error. A collection that is empty is reported as 404 too.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message]
+          properties:
+            status:
+              type: integer
+            code:
+              type: string
+            message:
+              type: string
+            missing:
+              description: INVALID_INPUT only.
+              type: [array, "null"]
+              items:
+                type: string
+            invalid:
+              description: INVALID_INPUT only.
+              type: [array, "null"]
+              items:
+                type: string
+            max_requests:
+              description: RATE_LIMIT_EXCEEDED only; documented as max_request.
+              type: integer
+            interval:
+              description: RATE_LIMIT_EXCEEDED only, in seconds.
+              type: integer
