@@ -95,17 +95,31 @@ the docs differ from reality — consult it when writing the spec.
     reports a violation that fails the test;
   - an invalid response is a fake bug: reported as a violation.
 - Robot forms are PHP-style (`key[]=a`, `rules[input][0][name]=ssh`), which `kin-openapi` cannot
-  decode; the fake registers its own decoder, so the spec describes request bodies as plain
-  nested objects (`authorized_key: [string]`, `rules: {input: [...]}`).
+  decode; the `api` package registers its own decoder, so the spec describes request bodies as
+  plain nested objects (`authorized_key: [string]`, `rules: {input: [...]}`). The validator and the
+  decoder live in `api`: the fake and the smoke proxy both use them.
 - The fake is stateful (in-memory) so that acceptance tests exercise real CRUD sequences.
   Async transitions (`in process` → `ready`) advance by the number of reads, not by timers.
   A generic store is extracted when the second resource needs one.
 - No fault injection in the fake until an acceptance test needs it: client unit tests cover
   rate limits and maintenance.
-- Acceptance tests start the fake in-process and point the provider at it via `endpoint`.
-- Smoke tests against the real API cover only server-independent resources
-  (SSH keys, vSwitches) and server ordering (standard and auction) with `test=true`, and
-  validate the real responses against the spec, so the spec cannot drift from reality either.
+- Acceptance tests run Terraform (pinned, copied from the official `hashicorp/terraform` image
+  and passed as `TF_ACC_TERRAFORM_PATH`) against the provider in-process:
+  - **against the fake** via `resource.UnitTest`: always, without `TF_ACC`, each test with its
+    own fake instance, so tests run in parallel;
+  - **against the real API** with the standard `TF_ACC=1`: the same scenario is run again for
+    resources marked safe (SSH keys, vSwitches; server ordering with `test=true`). One scenario,
+    two backends — no separate smoke tests.
+- Real API runs go through a local validating proxy (the same validator as the fake) in front of
+  `robot-ws.your-server.de`, so real requests and responses are checked against the spec and the
+  spec cannot drift from reality. Provider and client code stay unaware of it.
+- Wrong credentials: every Terraform command in a test starts a new provider and thus a new
+  client, so the client's auth gate does not protect a test run. A single credentials check runs
+  once per test binary (`GET /key`); after a `401` all real API tests fail without contacting the
+  API. `TF_ACC=1` without credentials is an error, not a silent skip.
+- `docker buildx bake smoke` runs the real API tests with the credentials passed as build
+  secrets (never stored in image layers) and with the build cache disabled for that stage.
+- OpenTofu is tested closer to the release.
 
 ## Provider configuration
 

@@ -64,10 +64,10 @@ Everything runs in Docker; only Docker with buildx is required locally.
 
 | Level | Runs against | When |
 |---|---|---|
-| Unit | in-process fake (`httptest`) | always |
-| Acceptance (`TF_ACC=1`) | in-process fake | always |
-| Smoke (`HROBOT_SMOKE=1`) | real Robot API | manually, safe resources only |
+| Unit | `httptest` servers | always |
+| Acceptance (`resource.UnitTest`) | in-process fake | always |
+| Acceptance on the real API (`TF_ACC=1`) | real Robot API through a validating proxy | manually (`docker buildx bake smoke`), safe resources only |
 
-Smoke tests never order or cancel anything for real: server ordering is exercised with `test=true`.
+Real API runs never order or cancel anything for real: server ordering is exercised with `test=true`.
 
 Never run tests with wrong credentials against the real API: three failed logins block the IP for 10 minutes.
