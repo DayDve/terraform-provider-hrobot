@@ -67,7 +67,7 @@ the docs differ from reality — consult it when writing the spec.
   including async transitions (`in process` → `ready`) and error injection (rate limits, 503).
 - Acceptance tests start the fake in-process and point the provider at it via `endpoint`.
 - Smoke tests against the real API cover only server-independent resources
-  (SSH keys, firewall templates, vSwitches) and server ordering with `test=true`.
+  (SSH keys, vSwitches) and server ordering (standard and auction) with `test=true`.
 
 ## Provider configuration
 
@@ -99,12 +99,11 @@ To stop managing a server without cancelling it, use a `removed` block with
 | `hrobot_ssh_key` | `hrobot_ssh_key`, `hrobot_ssh_keys` | `/key` |
 | `hrobot_server` | `hrobot_server`, `hrobot_servers`, `hrobot_server_products` | `/server`, `/order/server*`, `/boot/{n}/linux`, `/reset` |
 | `hrobot_vswitch` | `hrobot_vswitch` | `/vswitch` |
-| `hrobot_firewall_template` | `hrobot_firewall_template` | `/firewall/template` |
 | `hrobot_firewall` | — | `/firewall/{n}` |
 | `hrobot_rdns` | — | `/rdns` |
-| `hrobot_failover` | `hrobot_failover` | `/failover` |
-| `hrobot_server_addon` | `hrobot_ips`, `hrobot_subnets` | `/order/server_addon`, `/ip`, `/subnet` |
-| `hrobot_ip_mac`, `hrobot_subnet_mac` | — | `/ip/{ip}/mac`, `/subnet/{ip}/mac` |
+
+`hrobot_vswitch` lists its member servers inline (`servers`), there is no separate attachment
+resource. `hrobot_firewall` keeps its rules inline; reuse goes through Terraform locals / modules.
 
 Out of scope: reset / Wake-on-LAN / rescue as standalone operations, traffic statistics,
 Storage Box, traffic warnings. Reset and rescue are used internally (reinstall) and may later be
@@ -153,3 +152,8 @@ The central and most dangerous resource; it gets the most careful design.
 - Password change for `hrobot_server`, synthetically: activate rescue with a chosen key → reset →
   wait for reboot → reset the root password over SSH → reboot. Likely as a write-only attribute.
 - Terraform actions for reset / rescue.
+- `hrobot_failover`. Runtime switching (keepalived and the like) fights with Terraform:
+  document `ignore_changes = [active_server_ip]`.
+- `hrobot_firewall_template` (mainly for `is_default`, applied to newly ordered servers).
+- Additional IPs and subnets: `hrobot_server_addon`, `hrobot_ips`, `hrobot_subnets`,
+  separate MACs (`hrobot_ip_mac`, `hrobot_subnet_mac`).
