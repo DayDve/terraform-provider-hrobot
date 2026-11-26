@@ -54,13 +54,42 @@ func New(cfg Config) *Client {
 // do sends a request through the auth gate and the retry loop and returns the
 // body of a successful response. A nil form sends no body.
 func (c *Client) do(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
+	order := isOrderPath(path)
+	if order {
+		if err := c.proveCredentials(ctx); err != nil {
+			return nil, fmt.Errorf("%s %s: not sent: %w", method, path, err)
+		}
+	}
 	probing, err := c.gate.enter(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	data, err := c.retrying(ctx, method, path, form)
-	c.gate.leave(probing, err)
+	outcome := err
+	if order && hasStatus(err, http.StatusUnauthorized) {
+		outcome = nil // the credentials are proven: ordering is disabled
+	}
+	c.gate.leave(probing, outcome)
 	return data, err
+}
+
+// proveCredentials makes sure the auth gate has seen the credentials accepted. Robot answers
+// 401 to orders when ordering is disabled, so an order request cannot prove them itself.
+func (c *Client) proveCredentials(ctx context.Context) error {
+	probing, err := c.gate.enter(ctx)
+	if err != nil || !probing { // rejected earlier, or already proven
+		return err
+	}
+	_, err = c.retrying(ctx, http.MethodGet, "/key", nil)
+	c.gate.leave(true, err)
+	if err != nil && (!IsAPIError(err) || hasStatus(err, http.StatusUnauthorized)) {
+		return err
+	}
+	return nil // any other answer, e.g. 404 for no keys, proves the credentials
+}
+
+func isOrderPath(path string) bool {
+	return strings.HasPrefix(path, "/order/")
 }
 
 // roundTrip sends one request and returns the body of a successful response.

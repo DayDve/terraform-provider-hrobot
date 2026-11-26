@@ -44,7 +44,10 @@ func (e *Error) Error() string {
 	if e.MaxRequests > 0 {
 		fmt.Fprintf(&b, " (limit: %d requests per %d s)", e.MaxRequests, e.Interval)
 	}
-	if e.Status == http.StatusUnauthorized {
+	switch {
+	case e.Status == http.StatusUnauthorized && isOrderPath(e.Path):
+		b.WriteString(" (enable ordering in Robot: Administration → Settings → Web Service Settings → Ordering)")
+	case e.Status == http.StatusUnauthorized:
 		b.WriteString(" (check the webservice credentials: 3 failed logins block the IP for 10 minutes)")
 	}
 	return b.String()

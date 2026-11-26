@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -134,4 +136,57 @@ func probeInFlight(c *Client) bool {
 	c.gate.mu.Lock()
 	defer c.gate.mu.Unlock()
 	return c.gate.probe != nil
+}
+
+// recordPaths returns a handler answering by path and the list of paths it was sent.
+func recordPaths(answer func(path string) (status int, body string)) (handler http.HandlerFunc, sent func() []string) {
+	var mu sync.Mutex
+	var paths []string
+	return func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			respond(answer(r.URL.Path))(w, r)
+		}, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(paths)
+		}
+}
+
+func TestOrderingDisabledKeepsTheGateOpen(t *testing.T) {
+	handler, sent := recordPaths(func(path string) (int, string) {
+		if strings.HasPrefix(path, "/order/") {
+			return http.StatusUnauthorized, `{"error":{"status":401,"code":"UNAUTHORIZED","message":"Unauthorized"}}`
+		}
+		return http.StatusOK, `{"key":{"name":"k"}}`
+	})
+	c := newTestClient(t, handler)
+
+	for range 2 {
+		_, err := get[item](t.Context(), c, "/order/server/product", "product")
+		if err == nil || !strings.Contains(err.Error(), "enable ordering") {
+			t.Errorf("order error = %v, want a hint to enable ordering", err)
+		}
+	}
+	if _, err := get[item](t.Context(), c, "/key/fp", "key"); err != nil {
+		t.Errorf("request after a disabled order = %v, want it sent", err)
+	}
+	want := []string{"/key", "/order/server/product", "/order/server/product", "/key/fp"}
+	if got := sent(); !slices.Equal(got, want) {
+		t.Errorf("sent %v, want %v", got, want)
+	}
+}
+
+func TestOrderWithRejectedCredentialsIsNotSent(t *testing.T) {
+	handler, sent := recordPaths(func(string) (int, string) { return http.StatusUnauthorized, "" })
+	c := newTestClient(t, handler)
+
+	_, err := get[item](t.Context(), c, "/order/server/product", "product")
+	if err == nil || !strings.Contains(err.Error(), "check the webservice credentials") {
+		t.Errorf("order error = %v, want the credentials hint", err)
+	}
+	if got := sent(); !slices.Equal(got, []string{"/key"}) {
+		t.Errorf("sent %v, want only the credentials check", got)
+	}
 }
