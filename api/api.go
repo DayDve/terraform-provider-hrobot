@@ -1,5 +1,6 @@
 // Package api embeds the OpenAPI description of the Robot webservice endpoints
-// the provider uses.
+// the provider uses and validates HTTP traffic against it: in front of the fake and
+// in front of the real API in acceptance tests.
 package api
 
 import (

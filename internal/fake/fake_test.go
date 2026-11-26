@@ -7,10 +7,9 @@ import (
 )
 
 // serveFake sends a GET request to a fake built from the real spec.
-func serveFake(t *testing.T, path, user, pass string) (status int, found *violations) {
+func serveFake(t *testing.T, path, user, pass string) (status int, violations []error) {
 	t.Helper()
-	found = &violations{}
-	f, err := New(t.Context(), found.report)
+	f, err := New(t.Context(), func(err error) { violations = append(violations, err) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,25 +17,25 @@ func serveFake(t *testing.T, path, user, pass string) (status int, found *violat
 	req.SetBasicAuth(user, pass)
 	rec := httptest.NewRecorder()
 	f.ServeHTTP(rec, req)
-	return rec.Code, found
+	return rec.Code, violations
 }
 
 func TestFakeRejectsWrongCredentials(t *testing.T) {
-	status, found := serveFake(t, "/key", Username, "wrong")
+	status, violations := serveFake(t, "/key", Username, "wrong")
 	if status != http.StatusUnauthorized {
 		t.Errorf("status = %d, want 401", status)
 	}
-	if found.count() != 0 {
-		t.Errorf("violations = %v; a rejected login is not a spec violation", found.errs)
+	if len(violations) != 0 {
+		t.Errorf("violations = %v; a rejected login is not a spec violation", violations)
 	}
 }
 
 func TestFakeReportsRoutesOutsideTheSpec(t *testing.T) {
-	status, found := serveFake(t, "/key", Username, Password)
+	status, violations := serveFake(t, "/key", Username, Password)
 	if status != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", status)
 	}
-	if found.count() != 1 {
-		t.Errorf("violations = %d, want 1", found.count())
+	if len(violations) != 1 {
+		t.Errorf("violations = %v, want 1", violations)
 	}
 }

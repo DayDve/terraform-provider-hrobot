@@ -1,7 +1,8 @@
-package fake
+package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,12 +10,36 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/legacy"
 )
 
+// NewValidator returns a handler that validates every request and response passing
+// through next against the spec and reports violations to onViolation; tests pass t.Errorf.
+// A request outside the spec gets 404 and an invalid request gets 400 INVALID_INPUT,
+// as from Robot; neither reaches next. An invalid response is still sent.
+func NewValidator(ctx context.Context, next http.Handler, onViolation func(error)) (http.Handler, error) {
+	doc, err := Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	doc.Servers = nil // match routes on whatever host the handler is served
+	return newValidator(doc, next, onViolation)
+}
+
+func newValidator(doc *openapi3.T, next http.Handler, onViolation func(error)) (*validator, error) {
+	router, err := legacy.NewRouter(doc)
+	if err != nil {
+		return nil, fmt.Errorf("routing the Robot API spec: %w", err)
+	}
+	return &validator{router: router, next: next, onViolation: onViolation}, nil
+}
+
 // validator checks every request and response against the spec. A violation is a bug:
-// an invalid request in the client, an invalid response or an unknown route in the fake.
+// an invalid request in the client, an invalid response in the fake, or a spec that
+// differs from the real API.
 type validator struct {
 	router      routers.Router
 	next        http.Handler
@@ -25,7 +50,7 @@ func (v *validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route, params, err := v.router.FindRoute(r)
 	if err != nil {
 		v.onViolation(fmt.Errorf("%s %s is not in the spec: %w", r.Method, r.URL.Path, err))
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "Not found")
+		WriteError(w, http.StatusNotFound, "NOT_FOUND", "Not found")
 		return
 	}
 
@@ -40,7 +65,7 @@ func (v *validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := openapi3filter.ValidateRequest(r.Context(), in); err != nil {
 		v.onViolation(fmt.Errorf("%s %s: request violates the spec: %w", r.Method, r.URL.Path, err))
-		writeError(w, http.StatusBadRequest, "INVALID_INPUT", "invalid input")
+		WriteError(w, http.StatusBadRequest, "INVALID_INPUT", "invalid input")
 		return
 	}
 
@@ -62,16 +87,16 @@ func (v *validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(rec.Body.Bytes())
 }
 
-// writeJSON sends v as a JSON response.
-func writeJSON(w http.ResponseWriter, status int, v any) {
+// WriteJSON sends v as a JSON response.
+func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError sends a Robot error document.
-func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, map[string]any{
+// WriteError sends a Robot error document.
+func WriteError(w http.ResponseWriter, status int, code, message string) {
+	WriteJSON(w, status, map[string]any{
 		"error": map[string]any{"status": status, "code": code, "message": message},
 	})
 }

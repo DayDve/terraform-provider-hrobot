@@ -1,4 +1,4 @@
-package fake
+package api
 
 import (
 	"io"
@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/getkin/kin-openapi/routers/legacy"
 )
 
 const validatorSpec = `
@@ -70,12 +69,12 @@ func serveValidated(t *testing.T, handler http.HandlerFunc, method, path, form s
 	if err != nil {
 		t.Fatal(err)
 	}
-	router, err := legacy.NewRouter(doc)
+	found = &violations{}
+	v, err := newValidator(doc, handler, found.report)
 	if err != nil {
 		t.Fatal(err)
 	}
-	found = &violations{}
-	srv := httptest.NewServer(&validator{router: router, next: handler, onViolation: found.report})
+	srv := httptest.NewServer(v)
 	t.Cleanup(srv.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(form))
@@ -97,7 +96,7 @@ func serveValidated(t *testing.T, handler http.HandlerFunc, method, path, form s
 
 func createdKey(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	writeJSON(w, http.StatusCreated, map[string]any{"key": map[string]any{"name": r.PostForm.Get("name")}})
+	WriteJSON(w, http.StatusCreated, map[string]any{"key": map[string]any{"name": r.PostForm.Get("name")}})
 }
 
 func TestValidatorPassesValidExchange(t *testing.T) {
@@ -122,7 +121,7 @@ func TestValidatorRejectsInvalidRequest(t *testing.T) {
 
 func TestValidatorReportsInvalidResponse(t *testing.T) {
 	handler := func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusCreated, map[string]any{"key": map[string]any{"name": 42}})
+		WriteJSON(w, http.StatusCreated, map[string]any{"key": map[string]any{"name": 42}})
 	}
 	status, _, found := serveValidated(t, handler, http.MethodPost, "/key", "name=k1")
 	if status != http.StatusCreated {

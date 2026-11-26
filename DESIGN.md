@@ -24,7 +24,7 @@
 
 ```
 main.go
-api/openapi.yaml          hand-written spec of the endpoints we use
+api/                      hand-written OpenAPI spec of the endpoints we use, its validator
 internal/client/          Robot API client, one file per API domain
 internal/fake/            stateful in-memory fake of the Robot API
 internal/provider/        provider, resources, data sources (one file per resource + its test)
