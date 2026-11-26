@@ -82,3 +82,12 @@ func TestIsNotFound(t *testing.T) {
 		t.Error("IsNotFound() = true for a non-404 error")
 	}
 }
+
+func TestIsAPIError(t *testing.T) {
+	if !IsAPIError(fmt.Errorf("wrapped: %w", &Error{Status: 409})) {
+		t.Error("IsAPIError(wrapped API error) = false")
+	}
+	if IsAPIError(fmt.Errorf("wrapped: %w", &transportError{fmt.Errorf("EOF")})) {
+		t.Error("IsAPIError(transport error) = true")
+	}
+}

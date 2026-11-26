@@ -50,6 +50,13 @@ func (e *Error) Error() string {
 	return b.String()
 }
 
+// IsAPIError reports whether err is an answer of the Robot API. The outcome of a request
+// that failed with any other error is unknown: the API may have processed it.
+func IsAPIError(err error) bool {
+	var apiErr *Error
+	return errors.As(err, &apiErr)
+}
+
 // IsNotFound reports whether err is a 404 response of the Robot API.
 func IsNotFound(err error) bool {
 	return hasStatus(err, http.StatusNotFound)
