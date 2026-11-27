@@ -261,13 +261,11 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	case state.ProductID.IsNull(): // imported: the order is taken from the configuration
 		checkImported(&plan, state, &resp.Diagnostics)
 	default:
-		for _, attr := range []struct {
-			name           string
-			planned, state types.String
-		}{{"product_id", plan.ProductID, state.ProductID}, {"location", plan.Location, state.Location}} {
-			if !attr.planned.Equal(attr.state) {
-				resp.RequiresReplace = append(resp.RequiresReplace, path.Root(attr.name))
-			}
+		if !plan.ProductID.Equal(state.ProductID) {
+			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("product_id"))
+		}
+		if locationChanged(&plan, state) {
+			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("location"))
 		}
 		if len(resp.RequiresReplace) > 0 {
 			r.checkCancel(state, &resp.Diagnostics)
@@ -314,11 +312,31 @@ func checkImported(plan, state *serverResourceModel, diags *diag.Diagnostics) {
 				fmt.Sprintf("Server %d is a %s, not a %s.", state.ServerNumber.ValueInt64(), product, id.ValueString()))
 		}
 	}
-	dc := state.Datacenter.ValueString()
-	if loc := plan.Location; !loc.IsUnknown() && !loc.IsNull() && !strings.HasPrefix(dc, loc.ValueString()+"-") {
+	if loc := plan.Location; !loc.IsUnknown() && !loc.IsNull() && !inDatacenter(loc, state.Datacenter) {
 		diags.AddAttributeError(path.Root("location"), "Location differs from the imported server",
-			fmt.Sprintf("Server %d is in %s, not in %s.", state.ServerNumber.ValueInt64(), dc, loc.ValueString()))
+			fmt.Sprintf("Server %d is in %s, not in %s.", state.ServerNumber.ValueInt64(),
+				state.Datacenter.ValueString(), loc.ValueString()))
 	}
+}
+
+// locationChanged reports whether the planned location moves the server. Setting the
+// location the server is in, e.g. after ordering a product offered at one location
+// only, or removing it does not.
+func locationChanged(plan, state *serverResourceModel) bool {
+	loc := plan.Location
+	switch {
+	case loc.IsNull(), loc.Equal(state.Location):
+		return false
+	case loc.IsUnknown(), state.Datacenter.IsNull(): // pending or unknown: it may differ
+		return true
+	default:
+		return !inDatacenter(loc, state.Datacenter)
+	}
+}
+
+// inDatacenter reports whether a data center such as FSN1-DC14 is at location FSN1.
+func inDatacenter(location, datacenter types.String) bool {
+	return strings.HasPrefix(datacenter.ValueString(), location.ValueString()+"-")
 }
 
 // Create orders the server and waits for the delivery. Once the order is accepted the
@@ -356,19 +374,21 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 		resp.Diagnostics.AddError("Order cancelled", fmt.Sprintf("Hetzner cancelled order %s.", tx.ID))
 		return
 	default:
-		r.deliver(ctx, &plan, desiredName, &resp.Diagnostics)
+		r.deliver(ctx, &plan, *tx.ServerNumber, desiredName, &resp.Diagnostics)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
 // deliver reads the delivered server and gives it the configured name. The name is kept
 // in state even if renaming fails: the next plan sees Robot's name and renames again.
-func (r *serverResource) deliver(ctx context.Context, plan *serverResourceModel, name types.String, diags *diag.Diagnostics) {
+func (r *serverResource) deliver(ctx context.Context, plan *serverResourceModel, number int, name types.String, diags *diag.Diagnostics) {
+	plan.ServerNumber = types.Int64Value(int64(number))
 	found, readDiags := r.refresh(ctx, plan)
 	if readDiags.HasError() || !found {
-		diags.AddWarning("Failed to read the new server", fmt.Sprintf("Order %s is delivered, but the server "+
-			"cannot be read yet: %v. Later plans read it again.", plan.TransactionID.ValueString(), readDiags))
+		diags.AddWarning("Failed to read the new server", fmt.Sprintf("Order %s delivered server %d, but it "+
+			"cannot be read yet: %v. Later plans read it again.", plan.TransactionID.ValueString(), number, readDiags))
 		plan.setPending(client.TransactionReady)
+		plan.ServerNumber = types.Int64Value(int64(number)) // the order may be gone from Robot one day
 		plan.Name = name
 		return
 	}
@@ -427,7 +447,7 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 }
 
 // Update renames the server; the other changes only update the state. A pending order
-// keeps the new name until the server is delivered.
+// keeps the new name until the server is delivered and read.
 func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, state serverResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -435,7 +455,12 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if !state.pending() && !plan.Name.IsUnknown() && !plan.Name.IsNull() && !plan.Name.Equal(state.Name) {
+	if state.pending() { // a delivery is taken in by the next read, never in the middle of an apply
+		plan.setPending(state.Status.ValueString())
+		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+		return
+	}
+	if !plan.Name.IsUnknown() && !plan.Name.IsNull() && !plan.Name.Equal(state.Name) {
 		if _, err := r.client.RenameServer(ctx, int(state.ServerNumber.ValueInt64()), plan.Name.ValueString()); err != nil {
 			resp.Diagnostics.AddError("Failed to rename server", err.Error())
 			return

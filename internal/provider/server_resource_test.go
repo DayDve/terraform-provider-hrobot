@@ -172,6 +172,14 @@ func TestAccServerPendingOrderIsNotCancelled(t *testing.T) {
 			{
 				Config: pendingConfig(provider, ""),
 			},
+			{ // changes wait for the delivery
+				Config:           pendingConfig(provider, `name = "app"`),
+				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
+				ConfigStateChecks: []statecheck.StateCheck{
+					expectServer("status", knownvalue.StringExact(client.TransactionInProcess)),
+					expectServer("name", knownvalue.StringExact("app")),
+				},
+			},
 			{
 				Config:      provider + noServers,
 				ExpectError: regexp.MustCompile(`Server not delivered yet`),
@@ -183,8 +191,11 @@ func TestAccServerPendingOrderIsNotCancelled(t *testing.T) {
 	}, ax42Product, fake.WithDeliveryAfter(1000))
 }
 
-// importConfig imports server number as hrobot_server.app.
+// importConfig imports server number as hrobot_server.app; an empty location is left out.
 func importConfig(provider string, number int, productID, location string) string {
+	if location != "" {
+		location = `location = "` + location + `"`
+	}
 	return provider + `
 import {
   to = hrobot_server.app
@@ -193,7 +204,7 @@ import {
 
 resource "hrobot_server" "app" {
   product_id = "` + productID + `"
-  location   = "` + location + `"
+  ` + location + `
 }
 `
 }
@@ -227,8 +238,21 @@ func TestAccServerImport(t *testing.T) {
 					expectServer("transaction_id", knownvalue.Null()),
 				},
 			},
+			{ // the location the server is in is no move
+				Config:           importConfig(provider, 1, "AX42-1", ""),
+				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
+			},
+			{
+				Config:           importConfig(provider, 1, "AX42-1", "FSN1"),
+				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
+			},
+			{
+				Config:            importConfig(provider, 1, "AX42-1", "HEL1"),
+				ConfigPlanChecks:  expectAction(plancheck.ResourceActionDestroyBeforeCreate),
+				ConfigStateChecks: []statecheck.StateCheck{expectServer("server_number", knownvalue.Int64Exact(1000))},
+			},
 		}}
-	}, existingServers)
+	}, existingServers, ax42Product)
 }
 
 func TestAccServerSafetySwitches(t *testing.T) {

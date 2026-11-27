@@ -175,8 +175,8 @@ func testOrdersOnly(t *testing.T, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/order/") {
 			body, err := io.ReadAll(r.Body)
-			form, _ := url.ParseQuery(string(body))
-			if err != nil || form.Get("test") != "true" {
+			form, parseErr := url.ParseQuery(string(body))
+			if err != nil || parseErr != nil || form.Get("test") != "true" {
 				t.Errorf("%s %s blocked: not a test order", r.Method, r.URL.Path)
 				api.WriteError(w, http.StatusForbidden, "NOT_A_TEST_ORDER", "blocked by the test proxy")
 				return
