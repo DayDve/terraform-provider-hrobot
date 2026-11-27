@@ -48,7 +48,9 @@ func orderAPI(t *testing.T, existing, placed []string, answer http.HandlerFunc) 
 func TestOrderServerSendsTheOrder(t *testing.T) {
 	var form string
 	c := newTestClient(t, orderAPI(t, nil, nil, func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
 		form = r.PostForm.Encode()
 		respond(http.StatusCreated, transactionJSON("B1", "in process", "AX42-1", "FSN1"))(w, r)
 	}))
@@ -74,6 +76,8 @@ func TestOrderServerFindsAnOrderWithoutAnswer(t *testing.T) {
 		{"not placed", nil, "", "no server was ordered"},
 		{"other product", []string{transactionJSON("B2", "in process", "AX42-2", "FSN1")}, "", "no server was ordered"},
 		{"other location", []string{transactionJSON("B2", "in process", "AX42-1", "HEL1")}, "", "no server was ordered"},
+		{"other addons", []string{strings.Replace(transactionJSON("B2", "in process", "AX42-1", "FSN1"),
+			`}}}`, `},"addons":["primary_ipv4"]}}`, 1)}, "", "no server was ordered"},
 		{"ambiguous", []string{
 			transactionJSON("B2", "in process", "AX42-1", "FSN1"),
 			transactionJSON("B3", "in process", "AX42-1", "FSN1"),

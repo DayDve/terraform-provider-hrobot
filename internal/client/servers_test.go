@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -81,17 +82,19 @@ func TestServerChangesDropTheCache(t *testing.T) {
 	var lists atomic.Int32
 	var forms []string
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
+		if r.Method == http.MethodPost {
+			forms = append(forms, r.PostForm.Encode())
+		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /server":
 			lists.Add(1)
 			respond(http.StatusOK, `[{"server":{"server_number":1,"server_name":"a"}}]`)(w, r)
 		case "POST /server/1":
-			_ = r.ParseForm()
-			forms = append(forms, r.PostForm.Encode())
 			respond(http.StatusOK, `{"server":{"server_number":1,"server_name":"b"}}`)(w, r)
 		case "POST /server/1/cancellation":
-			_ = r.ParseForm()
-			forms = append(forms, r.PostForm.Encode())
 			respond(http.StatusOK, `{"cancellation":{"cancelled":true}}`)(w, r)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -103,13 +106,10 @@ func TestServerChangesDropTheCache(t *testing.T) {
 		func() error { return c.CancelServer(ctx, 1, "now", false) },
 	}
 	for i, change := range steps {
-		if _, err := c.Servers(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := change(); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Servers(ctx); err != nil {
+		_, before := c.Servers(ctx)
+		changed := change()
+		_, after := c.Servers(ctx)
+		if err := errors.Join(before, changed, after); err != nil {
 			t.Fatal(err)
 		}
 		if n := lists.Load(); n != int32(i+2) {

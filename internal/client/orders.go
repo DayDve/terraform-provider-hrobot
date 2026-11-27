@@ -26,6 +26,7 @@ type Transaction struct {
 	// ServerNumber is set once the order is ready.
 	ServerNumber *int               `json:"server_number"`
 	Product      TransactionProduct `json:"product"`
+	Addons       []string           `json:"addons"`
 }
 
 // TransactionProduct is what was ordered.
@@ -60,8 +61,10 @@ func (o Order) form() url.Values {
 }
 
 // matches reports whether a transaction may be the result of the order.
-func (o Order) matches(t Transaction) bool {
-	return t.Product.ID == o.ProductID && (o.Location == "" || t.Product.Location != nil && *t.Product.Location == o.Location)
+func (o Order) matches(t *Transaction) bool {
+	return t.Product.ID == o.ProductID &&
+		(o.Location == "" || t.Product.Location != nil && *t.Product.Location == o.Location) &&
+		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons)))
 }
 
 // OrderServer orders a server and returns the accepted order. Orders are sent one at a
@@ -90,10 +93,11 @@ func (c *Client) findOrder(ctx context.Context, o Order, before []Transaction, o
 		return Transaction{}, fmt.Errorf("%w; whether the server was ordered is unknown, listing the orders failed: %w", orderErr, err)
 	}
 	var found []Transaction
-	for _, t := range after {
+	for i := range after {
+		t := &after[i]
 		known := slices.ContainsFunc(before, func(b Transaction) bool { return b.ID == t.ID })
 		if !known && o.matches(t) {
-			found = append(found, t)
+			found = append(found, *t)
 		}
 	}
 	switch len(found) {
@@ -125,12 +129,12 @@ func (c *Client) ServerTransaction(ctx context.Context, id string) (Transaction,
 	return t, err
 }
 
-// WaitServerOrder polls a server order until it is ready or cancelled. It stops with the
-// context: delivery may take days.
+// WaitServerOrder polls a server order until it is ready, with its server number, or
+// cancelled. It stops with the context: delivery may take days.
 func (c *Client) WaitServerOrder(ctx context.Context, id string) (Transaction, error) {
 	for {
 		t, err := c.ServerTransaction(ctx, id)
-		if err != nil || t.Status == TransactionReady || t.Status == TransactionCancelled {
+		if err != nil || t.Status == TransactionReady && t.ServerNumber != nil || t.Status == TransactionCancelled {
 			return t, err
 		}
 		if err := sleep(ctx, c.pollInterval); err != nil {
