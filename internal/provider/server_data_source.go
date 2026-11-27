@@ -48,31 +48,48 @@ func serverFromAPI(s *client.Server) serverModel {
 	return m
 }
 
+// serverDescriptions describe the server attributes of the data sources and the resource.
+var serverDescriptions = map[string]string{
+	"server_number": "Server number, the ID of the server in Robot.",
+	"name":          "Server name. Robot does not keep names unique.",
+	"product":       "Product, e.g. `AX42` or `Server Auction`.",
+	"datacenter":    "Data center, e.g. `FSN1-DC14`.",
+	"ipv4_address":  "Main IPv4 address; null for IPv6-only servers.",
+	"ipv6_network":  "Main IPv6 network.",
+	"ips":           "Single IP addresses of the server, the main one included.",
+	"subnets":       "Subnets routed to the server.",
+	"subnets.ip":    "Network address.",
+	"subnets.mask":  "Prefix length.",
+	"status":        "`ready`, or an installation state while the server is being provisioned.",
+	"cancelled":     "Whether a cancellation is ordered.",
+}
+
 // serverDataSourceAttributes describes a server in data sources. With lookup, the server is
 // looked up by the server_number given in the configuration.
 func serverDataSourceAttributes(lookup bool) map[string]schema.Attribute {
+	d := serverDescriptions
 	return map[string]schema.Attribute{
 		"server_number": schema.Int64Attribute{
-			MarkdownDescription: "Server number, the ID of the server in Robot.",
+			MarkdownDescription: d["server_number"],
 			Required:            lookup,
 			Computed:            !lookup,
 		},
-		"name":         computedString("Server name. Robot does not keep names unique."),
-		"product":      computedString("Product, e.g. `AX42` or `Server Auction`."),
-		"datacenter":   computedString("Data center, e.g. `FSN1-DC14`."),
-		"ipv4_address": computedString("Main IPv4 address; null for IPv6-only servers."),
-		"ipv6_network": computedString("Main IPv6 network."),
-		"ips":          computedStrings("Single IP addresses of the server, the main one included."),
+		"name":         computedString(d["name"]),
+		"product":      computedString(d["product"]),
+		"datacenter":   computedString(d["datacenter"]),
+		"ipv4_address": computedString(d["ipv4_address"]),
+		"ipv6_network": computedString(d["ipv6_network"]),
+		"ips":          computedStrings(d["ips"]),
 		"subnets": schema.ListNestedAttribute{
-			MarkdownDescription: "Subnets routed to the server.",
+			MarkdownDescription: d["subnets"],
 			Computed:            true,
 			NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-				"ip":   computedString("Network address."),
-				"mask": computedString("Prefix length."),
+				"ip":   computedString(d["subnets.ip"]),
+				"mask": computedString(d["subnets.mask"]),
 			}},
 		},
-		"status":    computedString("`ready`, or an installation state while the server is being provisioned."),
-		"cancelled": schema.BoolAttribute{MarkdownDescription: "Whether a cancellation is ordered.", Computed: true},
+		"status":    computedString(d["status"]),
+		"cancelled": schema.BoolAttribute{MarkdownDescription: d["cancelled"], Computed: true},
 	}
 }
 
