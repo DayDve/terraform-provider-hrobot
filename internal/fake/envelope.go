@@ -23,3 +23,14 @@ func writeList[T any](w http.ResponseWriter, name string, items []T, notFoundCod
 	}
 	api.WriteJSON(w, http.StatusOK, out)
 }
+
+// writeInvalid reports an input parameter with an invalid value.
+func writeInvalid(w http.ResponseWriter, field string) {
+	api.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{
+		"status":  http.StatusBadRequest,
+		"code":    "INVALID_INPUT",
+		"message": "Invalid input parameters",
+		"missing": nil,
+		"invalid": []string{field},
+	}})
+}

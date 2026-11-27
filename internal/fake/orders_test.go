@@ -1,0 +1,89 @@
+package fake
+
+import (
+	"testing"
+	"time"
+
+	"github.com/DayDve/terraform-provider-hrobot/internal/client"
+)
+
+var ax42 = WithProducts(Product{
+	ID: "AX42-1", Name: "Dedicated Server AX42-1", Locations: []string{"FSN1", "HEL1"},
+	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
+})
+
+func TestOrderDeliversAServer(t *testing.T) {
+	c := newClient(t, ax42, WithServers(Server{Number: 1}))
+	ctx := t.Context()
+
+	if _, err := c.OrderServer(ctx, client.Order{ProductID: "AX42-1", Location: "HEL1", Test: true}); err != nil {
+		t.Fatalf("test order: %v", err)
+	}
+	tx, err := c.OrderServer(ctx, client.Order{ProductID: "AX42-1", Location: "HEL1", Addons: []string{"primary_ipv4"}})
+	if err != nil || tx.Status != client.TransactionInProcess || tx.ServerNumber != nil {
+		t.Fatalf("OrderServer() = %+v, %v", tx, err)
+	}
+	if orders, err := c.ServerTransactions(ctx); err != nil || len(orders) != 1 {
+		t.Errorf("ServerTransactions() = %+v, %v; want only the real order", orders, err)
+	}
+	tx, err = c.WaitServerOrder(ctx, tx.ID)
+	if err != nil || tx.Status != client.TransactionReady {
+		t.Fatalf("WaitServerOrder() = %+v, %v", tx, err)
+	}
+	srv, err := c.Server(ctx, *tx.ServerNumber)
+	if err != nil || srv == nil || srv.Product != "AX42" || srv.Datacenter != "HEL1-DC1" || srv.IPv4 == nil {
+		t.Errorf("delivered server = %+v, %v", srv, err)
+	}
+}
+
+func TestOrderChecksTheCatalog(t *testing.T) {
+	c := newClient(t, ax42)
+	for _, o := range []client.Order{
+		{ProductID: "AX42-2", Location: "FSN1"},
+		{ProductID: "AX42-1"}, // offered at two locations
+		{ProductID: "AX42-1", Location: "NBG1"},
+		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv6"}},
+	} {
+		if _, err := c.OrderServer(t.Context(), o); !client.IsAPIError(err) {
+			t.Errorf("OrderServer(%+v) error = %v, want INVALID_INPUT", o, err)
+		}
+	}
+}
+
+func TestRenameAndCancel(t *testing.T) {
+	c := newClient(t, WithServers(Server{Number: 1, Name: "a"}, Server{Number: 2}))
+	ctx := t.Context()
+
+	if srv, err := c.RenameServer(ctx, 1, "b"); err != nil || srv.Name != "b" {
+		t.Errorf("RenameServer() = %+v, %v", srv, err)
+	}
+	if _, err := c.RenameServer(ctx, 3, "b"); !client.IsNotFound(err) {
+		t.Errorf("RenameServer() of a missing server = %v, want 404", err)
+	}
+
+	for _, refused := range []struct {
+		date    string
+		reserve bool
+	}{{"2000-01-01", false}, {"now", true}} {
+		if err := c.CancelServer(ctx, 1, refused.date, refused.reserve); !client.IsAPIError(err) {
+			t.Errorf("CancelServer(%s, %v) = %v, want an API error", refused.date, refused.reserve, err)
+		}
+	}
+	later := time.Now().AddDate(0, 1, 0).Format(time.DateOnly)
+	if err := c.CancelServer(ctx, 1, later, false); err != nil {
+		t.Fatal(err)
+	}
+	if cl, err := c.ServerCancellation(ctx, 1); err != nil || !cl.Cancelled {
+		t.Errorf("ServerCancellation() = %+v, %v; want cancelled", cl, err)
+	}
+	if err := c.CancelServer(ctx, 1, later, false); !client.IsAPIError(err) {
+		t.Errorf("cancelling twice = %v, want a conflict", err)
+	}
+
+	if err := c.CancelServer(ctx, 2, "now", false); err != nil {
+		t.Fatal(err)
+	}
+	if srv, err := c.Server(ctx, 2); srv != nil || err != nil {
+		t.Errorf("Server() after cancelling now = %+v, %v; want none", srv, err)
+	}
+}

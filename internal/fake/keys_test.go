@@ -14,7 +14,7 @@ const (
 
 func TestKeys(t *testing.T) {
 	ctx := t.Context()
-	c := client.New(client.Config{Endpoint: Start(t), Username: Username, Password: Password})
+	c := newClient(t)
 
 	if all, err := c.SSHKeys(ctx); err != nil || len(all) != 0 {
 		t.Fatalf("SSHKeys() = %v, %v; want no keys", all, err)

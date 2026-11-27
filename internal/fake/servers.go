@@ -2,8 +2,14 @@ package fake
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/DayDve/terraform-provider-hrobot/api"
 )
 
 // Server is a server in the fake, as Robot lists it.
@@ -20,6 +26,8 @@ type Server struct {
 	PaidUntil string   `json:"paid_until"`
 	IPs       []string `json:"ip"`
 	Subnets   []Subnet `json:"subnet"`
+
+	cancellationDate *string
 }
 
 // Subnet is a subnet routed to a server.
@@ -34,10 +42,127 @@ func WithServers(servers ...Server) Option {
 	return func(o *options) { o.servers = append(o.servers, servers...) }
 }
 
-// registerServers serves /server. The servers do not change until ordering is supported.
-func registerServers(mux *http.ServeMux, servers []Server) {
-	sorted := slices.SortedFunc(slices.Values(servers), func(a, b Server) int { return cmp.Compare(a.Number, b.Number) })
-	mux.HandleFunc("GET /server", func(w http.ResponseWriter, _ *http.Request) {
-		writeList(w, "server", sorted, "SERVER_NOT_FOUND", "No server found")
-	})
+// WithDeliveryAfter makes ordered servers ready on the given read of their order
+// (2 by default, so that waiting is exercised).
+func WithDeliveryAfter(reads int) Option {
+	return func(o *options) { o.deliveryAfter = reads }
+}
+
+// servers serves the servers of the account, their cancellation and orders.
+type servers struct {
+	mu            sync.Mutex
+	list          []Server // by number
+	next          int      // number of the next delivered server
+	products      []Product
+	orders        []*transaction
+	deliveryAfter int
+}
+
+func registerServers(mux *http.ServeMux, o *options) {
+	s := &servers{
+		list:          slices.SortedFunc(slices.Values(o.servers), func(a, b Server) int { return cmp.Compare(a.Number, b.Number) }),
+		next:          1000,
+		products:      o.products,
+		deliveryAfter: cmp.Or(o.deliveryAfter, 2),
+	}
+	if n := len(s.list); n > 0 {
+		s.next = max(s.next, s.list[n-1].Number+1)
+	}
+	for i := range s.products { // Robot sends empty lists, never null
+		p := &s.products[i]
+		p.Description, p.Dists, p.Locations, p.Addons = orEmpty(p.Description), orEmpty(p.Dists), orEmpty(p.Locations), orEmpty(p.Addons)
+	}
+	mux.HandleFunc("GET /server", s.listServers)
+	mux.HandleFunc("POST /server/{number}", s.rename)
+	mux.HandleFunc("GET /server/{number}/cancellation", s.cancellation)
+	mux.HandleFunc("POST /server/{number}/cancellation", s.cancel)
+	mux.HandleFunc("GET /order/server/product", s.listProducts)
+	mux.HandleFunc("GET /order/server/transaction", s.listOrders)
+	mux.HandleFunc("POST /order/server/transaction", s.order)
+	mux.HandleFunc("GET /order/server/transaction/{id}", s.getOrder)
+}
+
+func (s *servers) listServers(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	writeList(w, "server", s.list, "SERVER_NOT_FOUND", "No server found")
+}
+
+func (s *servers) rename(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if srv := s.find(w, r); srv != nil {
+		srv.Name = r.PostFormValue("server_name")
+		api.WriteJSON(w, http.StatusOK, envelope("server", srv))
+	}
+}
+
+type cancellation struct {
+	ServerNumber        int     `json:"server_number"`
+	EarliestDate        string  `json:"earliest_cancellation_date"`
+	Cancelled           bool    `json:"cancelled"`
+	ReservationPossible bool    `json:"reservation_possible"`
+	Reserved            bool    `json:"reserved"`
+	CancellationDate    *string `json:"cancellation_date"`
+}
+
+// earliestCancellation is today: the fake has no minimum contract periods.
+func earliestCancellation() string {
+	return time.Now().Format(time.DateOnly)
+}
+
+func (s *servers) cancellation(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if srv := s.find(w, r); srv != nil {
+		writeCancellation(w, srv)
+	}
+}
+
+func writeCancellation(w http.ResponseWriter, srv *Server) {
+	api.WriteJSON(w, http.StatusOK, envelope("cancellation", &cancellation{
+		ServerNumber:     srv.Number,
+		EarliestDate:     earliestCancellation(),
+		Cancelled:        srv.Cancelled,
+		CancellationDate: srv.cancellationDate,
+	}))
+}
+
+// cancel cancels a server; cancelled "now", it is gone at once. Reservations are never possible.
+func (s *servers) cancel(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	srv := s.find(w, r)
+	date := r.PostFormValue("cancellation_date")
+	switch {
+	case srv == nil:
+		return
+	case srv.Cancelled:
+		api.WriteError(w, http.StatusConflict, "CONFLICT", "The server is already cancelled")
+		return
+	case r.PostFormValue("reserve_location") == "true":
+		api.WriteError(w, http.StatusConflict, "SERVER_CANCELLATION_RESERVE_LOCATION_FALSE_ONLY",
+			"It is not possible to reserve the location. Remove parameter reserve_location or set value to 'false'")
+		return
+	case date != "now" && date < earliestCancellation():
+		writeInvalid(w, "cancellation_date")
+		return
+	}
+	srv.Cancelled = true
+	srv.cancellationDate = &date
+	writeCancellation(w, srv)
+	if date == "now" {
+		s.list = slices.DeleteFunc(s.list, func(x Server) bool { return x.Number == srv.Number })
+	}
+}
+
+// find returns the server of the request, or answers that there is none.
+func (s *servers) find(w http.ResponseWriter, r *http.Request) *Server {
+	number, _ := strconv.Atoi(r.PathValue("number")) // an integer, checked by the validator
+	i := slices.IndexFunc(s.list, func(x Server) bool { return x.Number == number })
+	if i < 0 {
+		api.WriteError(w, http.StatusNotFound, "SERVER_NOT_FOUND", fmt.Sprintf("Server with id %d not found", number))
+		return nil
+	}
+	return &s.list[i]
 }

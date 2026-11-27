@@ -115,17 +115,6 @@ func writeKeyNotFound(w http.ResponseWriter) {
 	api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Key not found")
 }
 
-// writeInvalid reports an input parameter with an invalid value.
-func writeInvalid(w http.ResponseWriter, field string) {
-	api.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{
-		"status":  http.StatusBadRequest,
-		"code":    "INVALID_INPUT",
-		"message": "Invalid input parameters",
-		"missing": nil,
-		"invalid": []string{field},
-	}})
-}
-
 // describe returns the key type and size as Robot reports them.
 func describe(pub ssh.PublicKey) (typ string, size int) {
 	crypto, ok := pub.(ssh.CryptoPublicKey)

@@ -26,15 +26,8 @@ func WithProducts(products ...Product) Option {
 	return func(o *options) { o.products = append(o.products, products...) }
 }
 
-// registerProducts serves the catalog of standard products.
-func registerProducts(mux *http.ServeMux, products []Product) {
-	for i := range products { // Robot sends empty lists, never null
-		p := &products[i]
-		p.Description, p.Dists, p.Locations, p.Addons = orEmpty(p.Description), orEmpty(p.Dists), orEmpty(p.Locations), orEmpty(p.Addons)
-	}
-	mux.HandleFunc("GET /order/server/product", func(w http.ResponseWriter, _ *http.Request) {
-		writeList(w, "product", products, "NOT_FOUND", "No products found")
-	})
+func (s *servers) listProducts(w http.ResponseWriter, _ *http.Request) {
+	writeList(w, "product", s.products, "NOT_FOUND", "No products found") // never changed
 }
 
 func orEmpty[T any](s []T) []T {

@@ -8,11 +8,11 @@ import (
 )
 
 func TestProducts(t *testing.T) {
-	c := client.New(client.Config{Endpoint: Start(t, WithProducts(Product{
+	c := newClient(t, WithProducts(Product{
 		ID: "AX42-1", Name: "AX42", Description: []string{"64 GB"}, Traffic: "unlimited",
 		Dists: []string{"Debian 13 base"}, Locations: []string{"FSN1"},
 		Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
-	})), Username: Username, Password: Password})
+	}))
 
 	got, err := c.Products(t.Context())
 	want := []client.Product{{

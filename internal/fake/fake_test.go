@@ -4,7 +4,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 )
+
+// newClient returns a client of a new fake, polling orders without delay.
+func newClient(t *testing.T, opts ...Option) *client.Client {
+	t.Helper()
+	return client.New(client.Config{Endpoint: Start(t, opts...), Username: Username, Password: Password, PollInterval: time.Millisecond})
+}
 
 // serveFake sends a GET request to a fake built from the real spec.
 func serveFake(t *testing.T, path, user, pass string) (status int, violations []error) {

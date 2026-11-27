@@ -24,8 +24,9 @@ type Fake struct {
 type Option func(*options)
 
 type options struct {
-	servers  []Server
-	products []Product
+	servers       []Server
+	products      []Product
+	deliveryAfter int
 }
 
 // New returns a fake that reports spec violations to onViolation; tests pass t.Errorf.
@@ -36,8 +37,7 @@ func New(ctx context.Context, onViolation func(error), opts ...Option) (*Fake, e
 	}
 	mux := http.NewServeMux()
 	registerKeys(mux)
-	registerServers(mux, o.servers)
-	registerProducts(mux, o.products)
+	registerServers(mux, &o)
 	validated, err := api.NewValidator(ctx, mux, onViolation)
 	if err != nil {
 		return nil, err
