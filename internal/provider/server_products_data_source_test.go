@@ -22,7 +22,7 @@ func TestAccServerProductsDataSource(t *testing.T) {
 			Dists: []string{"Rescue system", "Debian 13 base"}, Locations: []string{"FSN1", "HEL1"},
 			Addons: []fake.Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
 		},
-		fake.Product{ID: "AX42-2", Name: "Dedicated Server AX42-2", Description: []string{}, Dists: []string{}, Locations: []string{}, Addons: []fake.Addon{}},
+		fake.Product{ID: "AX42-2", Name: "Dedicated Server AX42-2"},
 	)
 	strs := func(values ...string) knownvalue.Check {
 		checks := make([]knownvalue.Check, len(values))
