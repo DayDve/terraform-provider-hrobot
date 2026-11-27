@@ -2,7 +2,10 @@ package client
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"sync"
 )
 
@@ -35,6 +38,13 @@ type serverCache struct {
 	servers []Server // nil until loaded
 }
 
+// drop makes the next read list the servers again, after a change to them.
+func (sc *serverCache) drop() {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.servers = nil
+}
+
 // Servers lists all servers. The list is fetched once; concurrent callers wait for it.
 // The servers share their slices and pointers with the cache and must not be modified.
 func (c *Client) Servers(ctx context.Context) ([]Server, error) {
@@ -61,4 +71,38 @@ func (c *Client) Server(ctx context.Context, number int) (*Server, error) {
 		return nil, nil
 	}
 	return &servers[i], nil
+}
+
+// RenameServer changes the name of a server.
+func (c *Client) RenameServer(ctx context.Context, number int, name string) (Server, error) {
+	defer c.serverCache.drop()
+	return call[Server](ctx, c, http.MethodPost, serverPath(number), url.Values{"server_name": {name}}, "server")
+}
+
+// Cancellation is the cancellation state of a server.
+type Cancellation struct {
+	// EarliestDate is the earliest possible cancellation date, e.g. 2014-04-15.
+	EarliestDate        string `json:"earliest_cancellation_date"`
+	Cancelled           bool   `json:"cancelled"`
+	ReservationPossible bool   `json:"reservation_possible"`
+}
+
+// ServerCancellation returns the cancellation state of a server.
+func (c *Client) ServerCancellation(ctx context.Context, number int) (Cancellation, error) {
+	return get[Cancellation](ctx, c, serverPath(number)+"/cancellation", "cancellation")
+}
+
+// CancelServer cancels a server on the given date, "now" or e.g. 2014-04-15. Robot requires
+// reserveLocation whenever a reservation is possible and accepts only false otherwise.
+func (c *Client) CancelServer(ctx context.Context, number int, date string, reserveLocation bool) error {
+	defer c.serverCache.drop()
+	form := url.Values{
+		"cancellation_date": {date},
+		"reserve_location":  {strconv.FormatBool(reserveLocation)},
+	}
+	return exec(ctx, c, http.MethodPost, serverPath(number)+"/cancellation", form)
+}
+
+func serverPath(number int) string {
+	return "/server/" + strconv.Itoa(number)
 }

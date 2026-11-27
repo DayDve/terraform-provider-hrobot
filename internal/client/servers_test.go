@@ -3,6 +3,7 @@ package client
 import (
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -73,5 +74,50 @@ func TestServersErrorIsNotCached(t *testing.T) {
 	}
 	if servers, err := c.Servers(t.Context()); err != nil || len(servers) != 1 {
 		t.Errorf("Servers() after an error = %v, %v; want a fresh list", servers, err)
+	}
+}
+
+func TestServerChangesDropTheCache(t *testing.T) {
+	var lists atomic.Int32
+	var forms []string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /server":
+			lists.Add(1)
+			respond(http.StatusOK, `[{"server":{"server_number":1,"server_name":"a"}}]`)(w, r)
+		case "POST /server/1":
+			_ = r.ParseForm()
+			forms = append(forms, r.PostForm.Encode())
+			respond(http.StatusOK, `{"server":{"server_number":1,"server_name":"b"}}`)(w, r)
+		case "POST /server/1/cancellation":
+			_ = r.ParseForm()
+			forms = append(forms, r.PostForm.Encode())
+			respond(http.StatusOK, `{"cancellation":{"cancelled":true}}`)(w, r)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+	ctx := t.Context()
+	steps := []func() error{
+		func() error { _, err := c.RenameServer(ctx, 1, "b"); return err },
+		func() error { return c.CancelServer(ctx, 1, "now", false) },
+	}
+	for i, change := range steps {
+		if _, err := c.Servers(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Servers(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if n := lists.Load(); n != int32(i+2) {
+			t.Errorf("after change %d GET /server sent %d times, want %d", i, n, i+2)
+		}
+	}
+	want := []string{"server_name=b", "cancellation_date=now&reserve_location=false"}
+	if !slices.Equal(forms, want) {
+		t.Errorf("forms = %q, want %q", forms, want)
 	}
 }
