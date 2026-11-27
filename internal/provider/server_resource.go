@@ -242,6 +242,9 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		state = new(serverResourceModel)
 		resp.Diagnostics.Append(req.State.Get(ctx, state)...)
 	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	if req.Plan.Raw.IsNull() {
 		r.checkCancel(state, &resp.Diagnostics)
 		return
