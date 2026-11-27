@@ -332,6 +332,8 @@ Import:
   server's product and `location` starts the `datacenter` (`FSN1` for `FSN1-DC14`). A mismatch
   fails the plan: the wrong server was imported.
 - A cancelled server cannot be imported: withdraw the cancellation in Robot first.
+- `location` replaces the server only when it names another location than the server is in:
+  setting the current one (`FSN1` for `FSN1-DC14`) or removing it only updates the state.
 
 Cancellation:
 
