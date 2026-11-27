@@ -262,6 +262,10 @@ nothing in a configuration decides on them.
 - Auction lots are given by their ID, copied from the auction page; there is no auction data
   source and no automatic selection. All lots offer only the rescue system: auction servers are
   installed with `installimage`.
+- The auction catalog of the API (`GET /order/server_market/product`) matches the public page
+  <https://www.hetzner.com/sb/> (its feed `live_data_sb.json`): same lot IDs, same net prices
+  (checked 2026-11-27 on a test account, 69 lots). The Robot web interface shows fewer lots at
+  higher prices; the API is not affected by that.
 
 ### Lifecycle
 
