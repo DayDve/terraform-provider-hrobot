@@ -26,6 +26,66 @@ paths:
                   $ref: "#/components/schemas/ServerEnvelope"
         default:
           $ref: "#/components/responses/Error"
+  /server/{server-number}:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    post:
+      summary: Rename a server
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [server_name]
+              properties:
+                server_name:
+                  type: string
+      responses:
+        "200":
+          description: The server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServerEnvelope"
+        default:
+          description: 404 SERVER_NOT_FOUND, ...
+          $ref: "#/components/responses/Error"
+  /server/{server-number}/cancellation:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    get:
+      summary: Get the cancellation state of a server
+      responses:
+        "200":
+          $ref: "#/components/responses/Cancellation"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Cancel a server
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cancellation_date]
+              properties:
+                cancellation_date:
+                  description: now, or a date like 2014-04-15.
+                  type: string
+                  pattern: "^(now|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+                reserve_location:
+                  description: Required when a reservation is possible, otherwise false only.
+                  type: boolean
+      responses:
+        "200":
+          $ref: "#/components/responses/Cancellation"
+        default:
+          description: >-
+            409 CONFLICT (already cancelled), 409 SERVER_CANCELLATION_RESERVE_LOCATION_FALSE_ONLY,
+            404 SERVER_NOT_FOUND, ...
+          $ref: "#/components/responses/Error"
   /order/server/product:
     get:
       summary: List standard products for ordering
@@ -39,6 +99,68 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ProductEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
+  /order/server/transaction:
+    get:
+      summary: List the server orders of the last 30 days
+      responses:
+        "200":
+          description: All orders; none is a 404 NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TransactionEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Order a server
+      description: >-
+        20 orders per day. Keys, password, dist, lang and comment are not sent yet; a comment
+        would send the order to manual processing.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [product_id]
+              properties:
+                product_id:
+                  description: Product variant, e.g. AX42-1.
+                  type: string
+                location:
+                  description: Required for products offered at several locations.
+                  type: string
+                addon:
+                  description: Without primary_ipv4 the server has no IPv4 address.
+                  type: array
+                  items:
+                    type: string
+                test:
+                  description: true validates the order without placing it.
+                  type: boolean
+      responses:
+        "201":
+          $ref: "#/components/responses/Transaction"
+        default:
+          description: 400 INVALID_INPUT, 412 PRECONDITION_FAILED, 500 INTERNAL_ERROR, ...
+          $ref: "#/components/responses/Error"
+  /order/server/transaction/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          description: e.g. B20150121-344958-251479.
+          type: string
+    get:
+      summary: Get a server order
+      responses:
+        "200":
+          $ref: "#/components/responses/Transaction"
         default:
           $ref: "#/components/responses/Error"
   /key:
@@ -120,7 +242,26 @@ components:
     basicAuth:
       type: http
       scheme: basic
+  parameters:
+    ServerNumber:
+      name: server-number
+      in: path
+      required: true
+      schema:
+        type: integer
   responses:
+    Transaction:
+      description: The order.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TransactionEnvelope"
+    Cancellation:
+      description: The cancellation state.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/CancellationEnvelope"
     Key:
       description: The key.
       content:
@@ -246,6 +387,87 @@ components:
                     type: integer
                   max:
                     type: integer
+    TransactionEnvelope:
+      type: object
+      required: [transaction]
+      properties:
+        transaction:
+          type: object
+          required: [id, date, status, server_number, server_ip, product, addons]
+          properties:
+            id:
+              type: string
+            date:
+              description: e.g. 2015-01-21T12:54:01+01:00.
+              type: string
+            status:
+              description: in process, ready or cancelled.
+              type: string
+            server_number:
+              description: Set once the order is ready.
+              type: [integer, "null"]
+            server_ip:
+              description: Set once the order is ready; null for IPv6-only servers.
+              type: [string, "null"]
+            authorized_key:
+              type: array
+            host_key:
+              type: array
+            comment:
+              type: [string, "null"]
+            product:
+              type: object
+              required: [id, name, location]
+              properties:
+                id:
+                  type: string
+                name:
+                  description: e.g. Dedicated Server AX42-1.
+                  type: string
+                description:
+                  type: array
+                  items:
+                    type: string
+                traffic:
+                  type: string
+                dist:
+                  type: [string, "null"]
+                lang:
+                  type: [string, "null"]
+                location:
+                  type: [string, "null"]
+            addons:
+              type: array
+              items:
+                type: string
+    CancellationEnvelope:
+      type: object
+      required: [cancellation]
+      properties:
+        cancellation:
+          description: >-
+            Also sent: server_ip, server_ipv6_net, server_name, the reservation state
+            (documented both as reserved and as reservation) and cancellation_reason.
+          type: object
+          required:
+            - server_number
+            - earliest_cancellation_date
+            - cancelled
+            - reservation_possible
+            - cancellation_date
+          properties:
+            server_number:
+              type: integer
+            earliest_cancellation_date:
+              description: e.g. 2014-04-15.
+              type: string
+            cancelled:
+              type: boolean
+            reservation_possible:
+              type: boolean
+            cancellation_date:
+              description: Set once cancelled.
+              type: [string, "null"]
     KeyEnvelope:
       type: object
       required: [key]
