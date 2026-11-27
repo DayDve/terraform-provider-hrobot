@@ -113,8 +113,11 @@ the docs differ from reality — consult it when writing the spec.
   - **against the fake** via `resource.UnitTest`: always, without `TF_ACC`, each test with its
     own fake instance, so tests run in parallel;
   - **against the real API** with the standard `TF_ACC=1`: the same scenario is run again for
-    resources marked safe (SSH keys, vSwitches; server ordering with `test=true`). One scenario,
-    two backends — no separate smoke tests.
+    resources marked safe (SSH keys, vSwitches). One scenario, two backends — no separate
+    smoke tests.
+- Server orders are never placed for real. The order request is checked by a client test that
+  sends it with `test=true` through the validating proxy (in `smoke` only, never in
+  `smoke-readonly`); Terraform cannot run it, since no server is ever delivered.
 - Real API runs go through a local validating proxy (the same validator as the fake) in front of
   `robot-ws.your-server.de`, so real requests and responses are checked against the spec and the
   spec cannot drift from reality. Provider and client code stay unaware of it.
@@ -271,7 +274,7 @@ nothing in a configuration decides on them.
   another account might differ, and a sold lot fails the order anyway.
 - Orders are sent one at a time, even when Terraform creates several servers in parallel
   (the Robot web interface mixes up lots when several are ordered at once; the API behaviour
-  with parallel orders is unknown).
+  with parallel orders is unknown). See Attribute semantics for what the lock covers.
 
 ### Lifecycle
 
@@ -291,20 +294,54 @@ nothing in a configuration decides on them.
 | `product_id`, `location` | `hrobot_server`: **replace** (cancel + order); `hrobot_auction_server`: order-only, ignored after create (the lot is gone once bought) |
 | `name` | in-place rename |
 | `os` block | in-place OS reinstall (see below) |
-| `addons` | order-only, ignored after create |
-| `cancellation_date` (default `now`), `reserve_location` | used on destroy only |
+| `addons` | order-only, ignored after create; empty by default |
+| `cancellation_date` (default `now`), `reserve_location` (default `false`) | used on destroy only |
 | `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id` | computed |
 
-- Ordering is resumable: the transaction ID is persisted in state as soon as the order is
-  accepted, so an interrupted apply resumes waiting instead of ordering a second server.
+Ordering:
+
+- **An accepted order is a created resource.** Create waits for `ready` up to the create timeout
+  (`timeouts` block, default 2 hours; delivery takes from minutes to days). If the timeout runs
+  out or the apply is interrupted, the resource stays in state with its `transaction_id`,
+  `status = "in process"` and no `server_number`, and create ends with a warning, not an error:
+  an error would taint the resource, and the next apply would cancel it and order again.
+  - Reads check the transaction until the server is ready, then fill in the server attributes.
+    A transaction cancelled by Hetzner removes the resource from state.
+  - Resources that need `server_number` in the same apply fail; the next apply creates them.
+  - An undelivered order cannot be destroyed: Robot has no API to cancel a transaction.
+- Orders are sent one at a time per provider process: a lock covers the order `POST` and its
+  reconciliation (seconds), not the delivery, so servers ordered together are delivered in
+  parallel. Two concurrent orders for the same product would make reconciliation ambiguous.
 - An order `POST` that fails with a network error is never retried. The provider reconciles via
-  the transaction list instead: exactly one transaction for the same product (and location)
-  created since the request → adopt it and keep waiting; none → a plain error, the next apply
-  orders again; several → an error listing the transaction IDs. The order `comment` cannot be
-  used as a marker: a comment sends the order to manual processing.
-- Provisioning may take from minutes to days: create / install timeouts are configurable.
-- Cancellation defaults to `now` for both resources. If the API reports a later
-  `earliest_cancellation_date`, destroy fails with a clear error.
+  the transaction list instead, listed right before the request (no clock comparison): exactly
+  one new transaction for the same product (and location) → adopt it and keep waiting; none →
+  a plain error, the next apply orders again; several (another process ordered at the same
+  time) → an error listing the transaction IDs. The order `comment` cannot be used as a marker:
+  a comment sends the order to manual processing.
+- `addons` are empty by default, as in Robot: **without `primary_ipv4` the server has no IPv4
+  address**. The provider never adds a paid addon by itself; the documentation says so up front.
+- An order without an `os` block sends no `dist`, keys or password: Hetzner delivers the server
+  with its defaults, to be installed by hand or by a later `os` block.
+
+Import:
+
+- `product_id`, `location` and `addons` cannot be read back (a server reports `AX52`, not the
+  variant `AX52-1`), so they are null after import. The first plan takes them from the
+  configuration as an in-place update that only records them, without an API call and without
+  replacing the server, provided they match the server: `product_id` is a variant of the
+  server's product and `location` starts the `datacenter` (`FSN1` for `FSN1-DC14`). A mismatch
+  fails the plan: the wrong server was imported.
+- A cancelled server cannot be imported: withdraw the cancellation in Robot first.
+
+Cancellation:
+
+- Destroy reads `GET /server/{n}/cancellation` first. `cancellation_date` defaults to `now`; a
+  date before `earliest_cancellation_date` fails with a clear error naming that date.
+- `reserve_location` is sent as configured when Robot offers a reservation, otherwise `false`
+  (as the API requires); `true` without a reservation offer is an error.
+- A server already cancelled is not cancelled again: destroy only removes it from state.
+- A server cancelled outside Terraform warns at plan time; once it is gone from the server list,
+  the resource leaves the state. Withdrawing a cancellation is not supported.
 
 ### OS installation: the `os` block
 
