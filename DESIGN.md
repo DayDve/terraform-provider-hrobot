@@ -266,6 +266,11 @@ nothing in a configuration decides on them.
   <https://www.hetzner.com/sb/> (its feed `live_data_sb.json`): same lot IDs, same net prices
   (checked 2026-11-27 on a test account, 69 lots). The Robot web interface shows fewer lots at
   higher prices; the API is not affected by that.
+- An auction `product_id` missing from the catalog only warns at plan time: the catalog of
+  another account might differ, and a sold lot fails the order anyway.
+- Orders are sent one at a time, even when Terraform creates several servers in parallel
+  (the Robot web interface mixes up lots when several are ordered at once; the API behaviour
+  with parallel orders is unknown).
 
 ### Lifecycle
 
