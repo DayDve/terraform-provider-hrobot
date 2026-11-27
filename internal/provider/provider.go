@@ -4,6 +4,7 @@ package provider
 import (
 	"context"
 	"os"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -26,12 +27,16 @@ var _ provider.Provider = (*hrobotProvider)(nil)
 
 type hrobotProvider struct {
 	version string
+	// getenv reads the environment: the settings and the safety switches.
+	getenv func(string) string
+	// pollInterval between checks of pending orders; zero for the client default.
+	pollInterval time.Duration
 }
 
 // New returns a factory for the provider, as expected by providerserver.
 func New(version string) func() provider.Provider {
 	return func() provider.Provider {
-		return &hrobotProvider{version: version}
+		return &hrobotProvider{version: version, getenv: os.Getenv}
 	}
 }
 
@@ -72,15 +77,16 @@ func (p *hrobotProvider) Configure(ctx context.Context, req provider.ConfigureRe
 		return
 	}
 
-	cfg, diags := resolveConfig(m, os.Getenv)
+	cfg, diags := resolveConfig(m, p.getenv)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	cfg.Version = p.version
+	cfg.PollInterval = p.pollInterval
 	c := client.New(cfg)
-	resp.ResourceData = c
+	resp.ResourceData = &resourceData{client: c, getenv: p.getenv}
 	resp.DataSourceData = c
 }
 

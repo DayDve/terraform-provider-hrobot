@@ -35,7 +35,7 @@ func sshKeyFromAPI(k client.SSHKey) sshKeyModel {
 }
 
 type sshKeyResource struct {
-	client *client.Client
+	resourceData
 }
 
 // NewSSHKeyResource returns the hrobot_ssh_key resource.
@@ -68,10 +68,6 @@ func (r *sshKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 		},
 	}
-}
-
-func (r *sshKeyResource) Configure(_ context.Context, req resource.ConfigureRequest, _ *resource.ConfigureResponse) {
-	r.client, _ = req.ProviderData.(*client.Client) // nil until the provider is configured
 }
 
 // ModifyPlan computes the fingerprint and ignores changes that keep the key itself.
