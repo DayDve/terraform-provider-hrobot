@@ -1,16 +1,20 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
@@ -45,24 +49,31 @@ func testAccBoth(t *testing.T, newCase func(t *testing.T, provider string) resou
 		testAccFake(t, newCase)
 	})
 	t.Run("robot", func(t *testing.T) {
-		switch {
-		case os.Getenv(resource.EnvTfAcc) == "":
-			t.Skip("set TF_ACC=1 to run against the real Robot API")
-		case writes && os.Getenv(envReadOnly) != "":
-			t.Skip("the test writes, and " + envReadOnly + " is set")
-		}
+		skipUnlessRobot(t, writes)
 		t.Parallel()
 		// Credentials come from the environment, the provider block only routes through the proxy.
 		resource.Test(t, withProvider(newCase(t, fmt.Sprintf(`
 provider "hrobot" {
   endpoint = %q
 }
-`, startProxy(t, robotEndpoint(t))))))
+`, startProxy(t, robotEndpoint(t)))), os.Getenv))
 	})
 }
 
+// skipUnlessRobot skips a test of the real API unless TF_ACC is set, and a test that
+// writes when envReadOnly is set.
+func skipUnlessRobot(t *testing.T, writes bool) {
+	t.Helper()
+	switch {
+	case os.Getenv(resource.EnvTfAcc) == "":
+		t.Skip("set TF_ACC=1 to run against the real Robot API")
+	case writes && os.Getenv(envReadOnly) != "":
+		t.Skip("the test writes, and " + envReadOnly + " is set")
+	}
+}
+
 // testAccFake runs the acceptance test against a fake only: for scenarios that need
-// a prepared account, such as existing servers.
+// a prepared account, such as existing servers. Ordering and cancelling servers is allowed.
 func testAccFake(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase, opts ...fake.Option) {
 	t.Parallel()
 	resource.UnitTest(t, withProvider(newCase(t, fmt.Sprintf(`
@@ -71,14 +82,31 @@ provider "hrobot" {
   username = %q
   password = %q
 }
-`, fake.Start(t, opts...), fake.Username, fake.Password))))
+`, fake.Start(t, opts...), fake.Username, fake.Password)), allowAll))
 }
 
-func withProvider(tc resource.TestCase) resource.TestCase {
-	tc.ProtoV6ProviderFactories = map[string]func() (tfprotov6.ProviderServer, error){
-		"hrobot": providerserver.NewProtocol6WithError(New("test")()),
+// allowAll is the environment with the safety switches on.
+func allowAll(key string) string {
+	if key == envAllowOrder || key == envAllowCancel {
+		return "true"
+	}
+	return os.Getenv(key)
+}
+
+// withProvider adds a provider that reads the environment with getenv, unless the test
+// case brings its own.
+func withProvider(tc resource.TestCase, getenv func(string) string) resource.TestCase {
+	if tc.ProtoV6ProviderFactories == nil {
+		tc.ProtoV6ProviderFactories = testProviders(getenv)
 	}
 	return tc
+}
+
+func testProviders(getenv func(string) string) map[string]func() (tfprotov6.ProviderServer, error) {
+	p := &hrobotProvider{version: "test", getenv: getenv, pollInterval: time.Millisecond}
+	return map[string]func() (tfprotov6.ProviderServer, error){
+		"hrobot": providerserver.NewProtocol6WithError(p),
+	}
 }
 
 // robotCheck is the result of the one credentials check per test binary.
@@ -124,7 +152,7 @@ func startProxy(t *testing.T, target string) string {
 	if os.Getenv(envReadOnly) != "" {
 		validated = readOnly(t, validated)
 	}
-	srv := httptest.NewServer(validated)
+	srv := httptest.NewServer(testOrdersOnly(t, validated))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
@@ -136,6 +164,24 @@ func readOnly(t *testing.T, next http.Handler) http.Handler {
 			t.Errorf("%s %s blocked: %s is set", r.Method, r.URL.Path, envReadOnly)
 			api.WriteError(w, http.StatusForbidden, "READ_ONLY", "blocked by "+envReadOnly)
 			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// testOrdersOnly fails the test on an order that is not a test order and does not pass it on:
+// a real one would buy a server.
+func testOrdersOnly(t *testing.T, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/order/") {
+			body, err := io.ReadAll(r.Body)
+			form, _ := url.ParseQuery(string(body))
+			if err != nil || form.Get("test") != "true" {
+				t.Errorf("%s %s blocked: not a test order", r.Method, r.URL.Path)
+				api.WriteError(w, http.StatusForbidden, "NOT_A_TEST_ORDER", "blocked by the test proxy")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		next.ServeHTTP(w, r)
 	})
