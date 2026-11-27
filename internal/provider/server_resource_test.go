@@ -264,15 +264,40 @@ resource "hrobot_server" "new" {
 	}, ax42Product, existingServers)
 }
 
+// robotClient returns a client of the real API behind the validating proxy.
+func robotClient(t *testing.T) *client.Client {
+	t.Helper()
+	cfg, _ := resolveConfig(providerModel{}, os.Getenv) // checked by robotEndpoint
+	cfg.Endpoint = startProxy(t, robotEndpoint(t))
+	return client.New(cfg)
+}
+
+// TestAccServerOrderReads checks the answers the resource relies on against the spec:
+// the orders, and the cancellation state of the first server of the account.
+func TestAccServerOrderReads(t *testing.T) {
+	t.Run("robot", func(t *testing.T) {
+		skipUnlessRobot(t, false)
+		c := robotClient(t)
+		if _, err := c.ServerTransactions(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		servers, err := c.Servers(t.Context())
+		if err != nil || len(servers) == 0 {
+			t.Skipf("no server to read the cancellation of (%v)", err)
+		}
+		if _, err := c.ServerCancellation(t.Context(), servers[0].Number); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // TestAccServerTestOrder sends a test order to the real API, which checks it without placing
 // it; the proxy checks the request and the answer against the spec. Terraform cannot run
 // it: no server is ever delivered.
 func TestAccServerTestOrder(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, true)
-		cfg, _ := resolveConfig(providerModel{}, os.Getenv) // checked by robotEndpoint
-		cfg.Endpoint = startProxy(t, robotEndpoint(t))
-		c := client.New(cfg)
+		c := robotClient(t)
 
 		products, err := c.Products(t.Context())
 		if err != nil {
