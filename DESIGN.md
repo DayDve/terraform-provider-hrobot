@@ -75,7 +75,8 @@ the docs differ from reality — consult it when writing the spec.
 - **Auth gate.** Terraform runs 10 operations in parallel, and 3 failed logins block the IP.
   The first request of a client goes alone while the others wait for it; after a `401` every
   further request fails fast without reaching the API, so a wrong password costs exactly one
-  failed login per run.
+  failed login per run. Only a success or a `4xx` other than `401`/`403` proves the credentials:
+  a rate limit or a maintenance page may come from in front of the authentication.
 - **Orders.** Robot answers `401` to every `/order/...` request, catalogs included, until
   ordering is enabled in Robot (Administration → Settings → Web Service Settings → Ordering).
   Before its first order request a client proves the credentials with `GET /key`; a `401` from

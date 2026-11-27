@@ -182,11 +182,31 @@ func TestOrderWithRejectedCredentialsIsNotSent(t *testing.T) {
 	handler, sent := recordPaths(func(string) (int, string) { return http.StatusUnauthorized, "" })
 	c := newTestClient(t, handler)
 
-	_, err := get[item](t.Context(), c, "/order/server/product", "product")
-	if err == nil || !strings.Contains(err.Error(), "check the webservice credentials") {
-		t.Errorf("order error = %v, want the credentials hint", err)
+	for range 2 {
+		_, err := get[item](t.Context(), c, "/order/server/product", "product")
+		if err == nil || !strings.Contains(err.Error(), "check the webservice credentials") ||
+			strings.Count(err.Error(), "not sent") != 1 {
+			t.Errorf("order error = %v, want the credentials hint", err)
+		}
 	}
 	if got := sent(); !slices.Equal(got, []string{"/key"}) {
 		t.Errorf("sent %v, want only the credentials check", got)
+	}
+}
+
+func TestOrderDuringMaintenanceIsNotSent(t *testing.T) {
+	handler, sent := recordPaths(func(string) (int, string) { return http.StatusServiceUnavailable, "maintenance" })
+	c := newTestClient(t, handler)
+
+	if _, err := get[item](t.Context(), c, "/order/server/product", "product"); !hasStatus(err, http.StatusServiceUnavailable) {
+		t.Errorf("order error = %v, want the 503", err)
+	}
+	if c.gate.verified {
+		t.Error("credentials verified by a maintenance page")
+	}
+	for _, path := range sent() {
+		if path != "/key" {
+			t.Errorf("sent %s before the credentials were proven", path)
+		}
 	}
 }

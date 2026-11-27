@@ -52,15 +52,26 @@ func (g *authGate) leave(probing bool, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	var apiErr *Error
 	switch {
 	case hasStatus(err, http.StatusUnauthorized):
 		g.rejected = err
-	case err == nil || errors.As(err, &apiErr):
-		g.verified = true // any response other than 401 proves the credentials
+	case provesCredentials(err):
+		g.verified = true
 	}
 	if probing {
 		close(g.probe)
 		g.probe = nil
 	}
+}
+
+// provesCredentials reports whether the outcome of a request shows the credentials accepted:
+// a success or a client error other than 401 and 403. A 403 rate limit and a 5xx, such as
+// a maintenance page, may come from in front of the authentication.
+func provesCredentials(err error) bool {
+	var apiErr *Error
+	if err == nil {
+		return true
+	}
+	return errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 &&
+		apiErr.Status != http.StatusUnauthorized && apiErr.Status != http.StatusForbidden
 }
