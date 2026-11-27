@@ -1,12 +1,14 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -24,6 +26,8 @@ type Config struct {
 	Password string
 	// Version of the provider, reported in the User-Agent header.
 	Version string
+	// PollInterval between checks of a pending order; 30 seconds when zero.
+	PollInterval time.Duration
 }
 
 // Client calls the Robot API. It is safe for concurrent use.
@@ -36,18 +40,21 @@ type Client struct {
 	retry     retryPolicy
 	gate      authGate
 
-	serverCache serverCache
+	serverCache  serverCache
+	orderMu      sync.Mutex // see OrderServer
+	pollInterval time.Duration
 }
 
 // New returns a client for the given configuration.
 func New(cfg Config) *Client {
 	return &Client{
-		endpoint:  strings.TrimRight(cfg.Endpoint, "/"),
-		username:  cfg.Username,
-		password:  cfg.Password,
-		userAgent: "terraform-provider-hrobot/" + cfg.Version,
-		http:      &http.Client{Timeout: requestTimeout},
-		retry:     defaultRetryPolicy,
+		endpoint:     strings.TrimRight(cfg.Endpoint, "/"),
+		username:     cfg.Username,
+		password:     cfg.Password,
+		userAgent:    "terraform-provider-hrobot/" + cfg.Version,
+		http:         &http.Client{Timeout: requestTimeout},
+		retry:        defaultRetryPolicy,
+		pollInterval: cmp.Or(cfg.PollInterval, defaultPollInterval),
 	}
 }
 
