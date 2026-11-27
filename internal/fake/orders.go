@@ -95,14 +95,15 @@ func (s *servers) getOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := s.orders[i]
-	if t.reads++; t.Status == "in process" && t.reads >= s.deliveryAfter {
+	t.reads++
+	if t.Status == "in process" && t.reads >= s.deliveryAfter {
 		s.deliver(t)
 	}
 	api.WriteJSON(w, http.StatusOK, envelope("transaction", t))
 }
 
 // variant matches the suffix of a product ID that the server product name lacks.
-var variant = regexp.MustCompile(`-[0-9]+$`)
+var variant = regexp.MustCompile(`-\d+$`)
 
 func (s *servers) deliver(t *transaction) {
 	number := s.next

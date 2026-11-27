@@ -18,7 +18,7 @@ func transactionJSON(id, status, product, location string) string {
 
 // orderAPI answers the order endpoints: the order list holds existing orders, and
 // the order itself adds placed ones to the list and then answers with answer.
-func orderAPI(t *testing.T, existing []string, placed []string, answer http.HandlerFunc) http.HandlerFunc {
+func orderAPI(t *testing.T, existing, placed []string, answer http.HandlerFunc) http.HandlerFunc {
 	var mu sync.Mutex
 	orders := existing
 	return func(w http.ResponseWriter, r *http.Request) {
