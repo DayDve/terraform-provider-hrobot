@@ -56,6 +56,9 @@ type serverResourceModel struct {
 	Location         types.String `tfsdk:"location"`
 	Addons           types.List   `tfsdk:"addons"`
 	AuthorizedKeys   types.Set    `tfsdk:"authorized_keys"`
+	Dist             types.String `tfsdk:"dist"`
+	Boot             types.String `tfsdk:"boot"`
+	InstallCount     types.Int64  `tfsdk:"install_count"`
 	Name             types.String `tfsdk:"name"`
 	CancellationDate types.String `tfsdk:"cancellation_date"`
 	ReserveLocation  types.Bool   `tfsdk:"reserve_location"`
@@ -144,17 +147,23 @@ func (r *serverResource) Metadata(_ context.Context, req resource.MetadataReques
 
 func (r *serverResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attributes := serverOrderAttributes()
+	maps.Copy(attributes, serverBootAttributes())
 	maps.Copy(attributes, serverStateAttributes())
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A dedicated server ordered from the standard products. Ordering costs money and needs " +
 			"`" + envAllowOrder + "=true` in the environment, destroying cancels the server and needs `" + envAllowCancel +
-			"=true`; without them the plan fails. Import with the server number as the ID.",
+			"=true`; without them the plan fails. Installing and resetting need `" + envAllowReinstall + "=true` and `" +
+			envAllowReset + "=true`; without them changes of `dist`, `boot` and `install_count` are ignored with a " +
+			"warning. Import with the server number as the ID.",
 		Attributes: attributes,
 		Blocks: map[string]schema.Block{
 			"timeouts": timeouts.Block(ctx, timeouts.Opts{
 				Create: true,
 				CreateDescription: "How long create waits for the delivery, 2h by default. A server not delivered " +
 					"by then is kept in state with its order, and later plans fill it in once delivered.",
+				Update: true,
+				UpdateDescription: "How long an installation or a rescue boot waits for the server to boot it, 30m " +
+					"by default. The installation goes on after that by itself.",
 			}),
 		},
 	}
@@ -190,8 +199,9 @@ func serverOrderAttributes() map[string]schema.Attribute {
 			Default:     listdefault.StaticValue(types.ListValueMust(types.StringType, []attr.Value{})),
 		},
 		"authorized_keys": schema.SetAttribute{
-			MarkdownDescription: "Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for the system the " +
-				"server is delivered with; Robot orders no server without one. Used by the order: a change alone does nothing.",
+			MarkdownDescription: "Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for every system an " +
+				"action brings up: the one delivered, an installation, the rescue system. Robot orders no server " +
+				"without one. A change alone does nothing: the next action uses it.",
 			ElementType: types.StringType,
 			Required:    true,
 			Validators:  []validator.Set{setvalidator.SizeAtLeast(1)},
@@ -284,8 +294,9 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		r.checkCancel(state, &resp.Diagnostics)
 		return
 	}
-	var plan serverResourceModel
+	var plan, config serverResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -293,8 +304,10 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	switch {
 	case state == nil:
 		r.require(envAllowOrder, "Server ordering not allowed", "This plan orders a server, which costs money.", &resp.Diagnostics)
+		planOrderBoot(&plan, &config, &resp.Diagnostics)
 	case state.ProductID.IsNull(): // imported: the order is taken from the configuration
 		checkImported(ctx, &plan, state, &resp.Diagnostics)
+		r.planBoot(ctx, &plan, &config, state, &resp.Diagnostics)
 	default:
 		if !plan.ProductID.Equal(state.ProductID) {
 			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("product_id"))
@@ -307,8 +320,9 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 			r.require(envAllowOrder, "Server ordering not allowed", "This plan replaces a server, which costs money.", &resp.Diagnostics)
 			break
 		}
-		plan.AuthorizedKeys = state.AuthorizedKeys // used by the order only
+		plan.AuthorizedKeys = state.AuthorizedKeys // used by actions only
 		r.planAddons(ctx, &plan, state, &resp.Diagnostics)
+		r.planBoot(ctx, &plan, &config, state, &resp.Diagnostics)
 	}
 	if state != nil && state.Cancelled.ValueBool() {
 		resp.Diagnostics.AddWarning("Server cancelled outside Terraform",
@@ -357,9 +371,15 @@ func (r *serverResource) planAddons(ctx context.Context, plan, state *serverReso
 }
 
 func (r *serverResource) require(env, summary, detail string, diags *diag.Diagnostics) {
-	if ok, _ := strconv.ParseBool(r.getenv(env)); !ok {
+	if !r.allowed(env) {
 		diags.AddError(summary, fmt.Sprintf("%s Set %s=true to allow it.", detail, env))
 	}
+}
+
+// allowed reports whether the safety switch env is on.
+func (r *serverResource) allowed(env string) bool {
+	ok, _ := strconv.ParseBool(r.getenv(env))
+	return ok
 }
 
 // variantSuffix is what a product ID adds to the product name a server reports: AX42-1 is an AX42.
@@ -420,7 +440,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	timeout, diags := plan.Timeouts.Create(ctx, defaultCreateTimeout)
 	resp.Diagnostics.Append(diags...)
-	order := client.Order{ProductID: plan.ProductID.ValueString(), Location: plan.Location.ValueString()}
+	order := client.Order{ProductID: plan.ProductID.ValueString(), Location: plan.Location.ValueString(), Dist: plan.Dist.ValueString()}
 	resp.Diagnostics.Append(plan.Addons.ElementsAs(ctx, &order.Addons, false)...)
 	resp.Diagnostics.Append(plan.AuthorizedKeys.ElementsAs(ctx, &order.AuthorizedKeys, false)...)
 	if resp.Diagnostics.HasError() {
@@ -544,15 +564,24 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 			return
 		}
 	}
+	timeout, diags := plan.Timeouts.Update(ctx, defaultUpdateTimeout)
+	resp.Diagnostics.Append(diags...)
+	bootDiags := r.applyBoot(ctx, &plan, &state, timeout)
+	if bootDiags.HasError() { // the state keeps what was done last, so the next apply repeats the action
+		plan.Dist, plan.Boot, plan.InstallCount = state.Dist, state.Boot, state.InstallCount
+		plan.AuthorizedKeys = state.AuthorizedKeys
+	}
 	found, diags := r.refresh(ctx, &plan)
 	resp.Diagnostics.Append(diags...)
 	if !found {
 		resp.Diagnostics.AddError("Server is gone", "Robot no longer lists the server or its order.")
 	}
 	if resp.Diagnostics.HasError() {
+		resp.Diagnostics.Append(bootDiags...)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	resp.Diagnostics.Append(bootDiags...)
 }
 
 // cancelIPv4 cancels the main IPv4 address when the plan removes primary_ipv4 from addons.

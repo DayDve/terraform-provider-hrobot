@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,7 +123,7 @@ provider "hrobot" {
 
 // allowAll is the environment with the safety switches on.
 func allowAll(key string) string {
-	if key == envAllowOrder || key == envAllowCancel || key == envAllowIPCancel {
+	if slices.Contains([]string{envAllowOrder, envAllowCancel, envAllowIPCancel, envAllowReinstall, envAllowReset}, key) {
 		return "true"
 	}
 	return os.Getenv(key)

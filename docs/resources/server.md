@@ -3,17 +3,18 @@
 page_title: "hrobot_server Resource - hrobot"
 subcategory: ""
 description: |-
-  A dedicated server ordered from the standard products. Ordering costs money and needs HROBOT_ALLOW_SERVER_ORDER=true in the environment, destroying cancels the server and needs HROBOT_ALLOW_SERVER_CANCEL=true; without them the plan fails. Import with the server number as the ID.
+  A dedicated server ordered from the standard products. Ordering costs money and needs HROBOT_ALLOW_SERVER_ORDER=true in the environment, destroying cancels the server and needs HROBOT_ALLOW_SERVER_CANCEL=true; without them the plan fails. Installing and resetting need HROBOT_ALLOW_SERVER_REINSTALL=true and HROBOT_ALLOW_SERVER_RESET=true; without them changes of dist, boot and install_count are ignored with a warning. Import with the server number as the ID.
 ---
 
 # hrobot_server (Resource)
 
-A dedicated server ordered from the standard products. Ordering costs money and needs `HROBOT_ALLOW_SERVER_ORDER=true` in the environment, destroying cancels the server and needs `HROBOT_ALLOW_SERVER_CANCEL=true`; without them the plan fails. Import with the server number as the ID.
+A dedicated server ordered from the standard products. Ordering costs money and needs `HROBOT_ALLOW_SERVER_ORDER=true` in the environment, destroying cancels the server and needs `HROBOT_ALLOW_SERVER_CANCEL=true`; without them the plan fails. Installing and resetting need `HROBOT_ALLOW_SERVER_REINSTALL=true` and `HROBOT_ALLOW_SERVER_RESET=true`; without them changes of `dist`, `boot` and `install_count` are ignored with a warning. Import with the server number as the ID.
 
 ## Example Usage
 
 ```terraform
-# Ordering needs HROBOT_ALLOW_SERVER_ORDER=true, destroying HROBOT_ALLOW_SERVER_CANCEL=true.
+# Ordering needs HROBOT_ALLOW_SERVER_ORDER=true, destroying HROBOT_ALLOW_SERVER_CANCEL=true;
+# reinstalling HROBOT_ALLOW_SERVER_REINSTALL=true, booting the rescue system HROBOT_ALLOW_SERVER_RESET=true.
 resource "hrobot_ssh_key" "me" {
   name       = "me"
   public_key = file("~/.ssh/id_ed25519.pub")
@@ -24,6 +25,7 @@ resource "hrobot_server" "app" {
   location        = "FSN1"
   addons          = ["primary_ipv4"] # without it the server has no IPv4 address
   authorized_keys = [hrobot_ssh_key.me.fingerprint]
+  dist            = "Ubuntu 24.04 LTS base" # without it the server is delivered in the rescue system
   name            = "app"
 
   timeouts {
@@ -37,13 +39,16 @@ resource "hrobot_server" "app" {
 
 ### Required
 
-- `authorized_keys` (Set of String) Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for the system the server is delivered with; Robot orders no server without one. Used by the order: a change alone does nothing.
+- `authorized_keys` (Set of String) Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for every system an action brings up: the one delivered, an installation, the rescue system. Robot orders no server without one. A change alone does nothing: the next action uses it.
 - `product_id` (String) Product variant to order, e.g. `AX42-1` (see `hrobot_server_products`). Changing it replaces the server: it is cancelled and a new one is ordered.
 
 ### Optional
 
 - `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` cancels the main IPv4 address and needs `HROBOT_ALLOW_IP_CANCEL=true`, any other change fails the plan.
+- `boot` (String) `normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it is `normal` with a `dist` and `rescue` without one. Changing it resets the server, like the reset button of the web interface. Applied only with `HROBOT_ALLOW_SERVER_RESET=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
 - `cancellation_date` (String) When destroy cancels the server: `now` (the default) or a date like `2026-12-31`, not before the earliest date Robot allows. Like any attribute it takes effect once applied.
+- `dist` (String) Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`); without one the server is delivered in the rescue system. Changing it reinstalls the server: **the disks are wiped**. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
+- `install_count` (Number) Raising it installs `dist` again: **the disks are wiped**. It cannot be lowered, so that rolling back a configuration never reinstalls. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
 - `location` (String) Location to order in, e.g. `FSN1`; required for products offered at several locations. Changing it replaces the server.
 - `name` (String) Server name. Robot does not keep names unique. Set after delivery; left as Robot names the server when null.
 - `reserve_location` (Boolean) Whether destroy reserves the location of the server; possible only where Robot offers it.
@@ -68,6 +73,7 @@ resource "hrobot_server" "app" {
 Optional:
 
 - `create` (String) How long create waits for the delivery, 2h by default. A server not delivered by then is kept in state with its order, and later plans fill it in once delivered.
+- `update` (String) How long an installation or a rescue boot waits for the server to boot it, 30m by default. The installation goes on after that by itself.
 
 
 <a id="nestedatt--subnets"></a>
@@ -86,6 +92,7 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 
 ```shell
 # The ID is the server number. product_id, location, addons and authorized_keys are taken
-# from the configuration on the next apply, after checking what can be checked against the server.
+# from the configuration on the next apply, after checking what can be checked against the
+# server. Leave dist and boot out until Terraform is to reinstall or reset the server.
 terraform import hrobot_server.app 123456
 ```

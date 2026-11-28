@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -23,6 +24,7 @@ const serverAddr = "hrobot_server.app"
 var ax42Product = fake.WithProducts(fake.Product{
 	ID: "AX42-1", Name: "Dedicated Server AX42-1", Locations: []string{"FSN1", "HEL1"},
 	Addons: []fake.Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
+	Dists:  []string{"Rescue system", "Debian 13 base", "Ubuntu 24.04 LTS base"},
 })
 
 // noServers is a configuration whose apply cancels managed servers, and whose
@@ -74,8 +76,11 @@ func TestAccServerResource(t *testing.T) {
 			{
 				Config: config(provider, `location = "FSN1"
   addons = ["primary_ipv4"]
-  name = "app"`),
+  name = "app"
+  dist = "Debian 13 base"`),
 				ConfigStateChecks: []statecheck.StateCheck{
+					expectServer("dist", knownvalue.StringExact("Debian 13 base")),
+					expectServer("boot", knownvalue.StringExact("normal")),
 					expectServer("server_number", knownvalue.Int64Exact(1000)),
 					expectServer("name", knownvalue.StringExact("app")),
 					expectServer("product", knownvalue.StringExact("AX42")),
@@ -195,6 +200,120 @@ func TestAccServerIPv4CancelledOutside(t *testing.T) {
 	}}, allowAll))
 }
 
+// expectServerAction expects an update that installs or resets the server, whose status is
+// unknown until then.
+var expectServerAction = resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+	plancheck.ExpectResourceAction(serverAddr, plancheck.ResourceActionUpdate),
+	plancheck.ExpectUnknownValue(serverAddr, tfjsonpath.New("status")),
+}}
+
+func TestAccServerBoot(t *testing.T) {
+	t.Parallel()
+	provider := fakeProvider(fake.Start(t, ax42Product))
+	config := func(body string) string {
+		return serverConfig(provider, `product_id = "AX42-1"
+  location = "FSN1"
+  `+body)
+	}
+	var switchesOff atomic.Bool
+	getenv := func(key string) string {
+		if switchesOff.Load() {
+			return ""
+		}
+		return allowAll(key)
+	}
+	turnSwitches := func(off bool) func() { return func() { switchesOff.Store(off) } }
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{
+			Config:      config(`boot = "normal"`),
+			ExpectError: regexp.MustCompile(`Boot differs from the order`),
+		},
+		{
+			Config:      config(`dist = "Rescue system"`),
+			ExpectError: regexp.MustCompile(`dist`),
+		},
+		{
+			Config: config(""),
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("dist", knownvalue.Null()),
+				expectServer("boot", knownvalue.StringExact("rescue")),
+				expectServer("install_count", knownvalue.Int64Exact(0)),
+			},
+		},
+		{ // there is no dist in state to keep instead
+			PreConfig:   turnSwitches(true),
+			Config:      config(`dist = "Debian 13 base"`),
+			ExpectError: regexp.MustCompile(`Server action not allowed`),
+		},
+		{
+			PreConfig:   turnSwitches(false),
+			Config:      config(`install_count = 1`),
+			ExpectError: regexp.MustCompile(`Nothing to install`),
+		},
+		{
+			Config:           config(`dist = "Debian 13 base"`),
+			ConfigPlanChecks: expectServerAction,
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("dist", knownvalue.StringExact("Debian 13 base")),
+				expectServer("boot", knownvalue.StringExact("normal")),
+			},
+		},
+		{
+			Config: config(`dist = "Ubuntu 24.04 LTS base"
+  timeouts {
+    update = "1ns"
+  }`),
+			ExpectError: regexp.MustCompile(`did not boot the linux job`),
+		},
+		{ // the failed installation is repeated
+			Config:            config(`dist = "Ubuntu 24.04 LTS base"`),
+			ConfigPlanChecks:  expectServerAction,
+			ConfigStateChecks: []statecheck.StateCheck{expectServer("dist", knownvalue.StringExact("Ubuntu 24.04 LTS base"))},
+		},
+		{
+			Config:            config(`install_count = 1`),
+			ConfigPlanChecks:  expectServerAction,
+			ConfigStateChecks: []statecheck.StateCheck{expectServer("install_count", knownvalue.Int64Exact(1))},
+		},
+		{
+			Config:      config(`install_count = 0`),
+			ExpectError: regexp.MustCompile(`install_count lowered`),
+		},
+		{
+			Config: config(`dist = "Debian 13 base"
+  boot = "rescue"`),
+			ExpectError: regexp.MustCompile(`Installation into the rescue system`),
+		},
+		{
+			Config:            config(`boot = "rescue"`),
+			ConfigPlanChecks:  expectServerAction,
+			ConfigStateChecks: []statecheck.StateCheck{expectServer("boot", knownvalue.StringExact("rescue"))},
+		},
+		{
+			Config:            config(`boot = "normal"`),
+			ConfigPlanChecks:  expectServerAction,
+			ConfigStateChecks: []statecheck.StateCheck{expectServer("boot", knownvalue.StringExact("normal"))},
+		},
+		{ // removed from the configuration, the values stay
+			Config:   config(""),
+			PlanOnly: true,
+		},
+		{ // ignored without the switches, with a warning
+			PreConfig: turnSwitches(true),
+			Config:    config(`dist = "Debian 13 base"`),
+			PlanOnly:  true,
+		},
+		{
+			Config:   config(`boot = "rescue"`),
+			PlanOnly: true,
+		},
+		{
+			PreConfig: turnSwitches(false),
+			Config:    provider + forgetServer,
+		},
+	}}, getenv))
+}
+
 // pendingConfig orders a server and stops waiting for it at once.
 func pendingConfig(provider, name string) string {
 	return serverConfig(provider, `product_id = "AX42-1"
@@ -236,6 +355,10 @@ func TestAccServerPendingOrderIsNotCancelled(t *testing.T) {
 			{
 				Config: pendingConfig(provider, ""),
 			},
+			{ // installations and resets wait for the delivery
+				Config:   pendingConfig(provider, `boot = "normal"`),
+				PlanOnly: true,
+			},
 			{ // changes wait for the delivery
 				Config:           pendingConfig(provider, `name = "app"`),
 				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
@@ -271,6 +394,7 @@ var existingServers = fake.WithServers(
 	fake.Server{Number: 2, Product: "AX42", DC: "FSN1-DC14", Status: "ready", IPv6Net: "2001:db8:2::", Cancelled: true},
 	fake.Server{Number: 3, Product: "AX42", DC: "FSN1-DC14", Status: "ready", IPv6Net: "2001:db8:3::",
 		IPv4: new("192.0.2.3"), IPs: []string{"192.0.2.3"}},
+	fake.Server{Number: 4, Product: "AX42", DC: "FSN1-DC14", Status: "ready", IPv6Net: "2001:db8:4::", ResetTypes: []string{"man"}},
 )
 
 func TestAccServerImport(t *testing.T) {
@@ -300,6 +424,10 @@ import {
 			{
 				Config:      importConfig(provider, 2, `location = "FSN1"`),
 				ExpectError: regexp.MustCompile(`Server 2 is cancelled`),
+			},
+			{
+				Config:      importConfig(provider, 4, `boot = "rescue"`),
+				ExpectError: regexp.MustCompile(`Server 4 offers no hardware reset, only: man`),
 			},
 			{
 				Config:           importConfig(provider, 1, `location = "FSN1"`),
@@ -342,6 +470,11 @@ func TestAccServerSafetySwitches(t *testing.T) {
 				{
 					Config:      importConfig(provider, 3, ""),
 					ExpectError: regexp.MustCompile(envAllowIPCancel + `=true`),
+				},
+				{ // after import there is nothing to keep instead
+					Config: importConfig(provider, 3, `addons = ["primary_ipv4"]
+  boot = "rescue"`),
+					ExpectError: regexp.MustCompile(`(?s)Server action not allowed.*` + envAllowReset + `=true`),
 				},
 				{
 					Config: importConfig(provider, 3, `location = "HEL1"
