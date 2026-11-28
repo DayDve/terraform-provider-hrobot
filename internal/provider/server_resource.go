@@ -354,7 +354,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	tx, err := r.client.OrderServer(ctx, order)
+	tx, err := r.client.OrderServer(ctx, &order)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to order server", err.Error())
 		return

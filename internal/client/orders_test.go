@@ -55,11 +55,13 @@ func TestOrderServerSendsTheOrder(t *testing.T) {
 		respond(http.StatusCreated, transactionJSON("B1", "in process", "AX42-1", "FSN1"))(w, r)
 	}))
 
-	tx, err := c.OrderServer(t.Context(), Order{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv4"}, Test: true})
+	tx, err := c.OrderServer(t.Context(), &Order{
+		ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv4"}, AuthorizedKeys: []string{"aa:bb"}, Test: true,
+	})
 	if err != nil || tx.ID != "B1" {
 		t.Fatalf("OrderServer() = %+v, %v", tx, err)
 	}
-	if want := "addon%5B%5D=primary_ipv4&location=FSN1&product_id=AX42-1&test=true"; form != want {
+	if want := "addon%5B%5D=primary_ipv4&authorized_key%5B%5D=aa%3Abb&location=FSN1&product_id=AX42-1&test=true"; form != want {
 		t.Errorf("form = %s, want %s", form, want)
 	}
 }
@@ -86,7 +88,7 @@ func TestOrderServerFindsAnOrderWithoutAnswer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := newTestClient(t, orderAPI(t, []string{old}, tt.placed, dropConnection))
-			tx, err := c.OrderServer(t.Context(), Order{ProductID: "AX42-1", Location: "FSN1"})
+			tx, err := c.OrderServer(t.Context(), &Order{ProductID: "AX42-1", Location: "FSN1"})
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Errorf("OrderServer() error = %v, want %q", err, tt.wantErr)
@@ -104,7 +106,7 @@ func TestOrderServerRejectedIsNotLookedUp(t *testing.T) {
 	placed := []string{transactionJSON("B2", "in process", "AX42-1", "FSN1")} // looking it up would adopt it
 	c := newTestClient(t, orderAPI(t, nil, placed, respond(http.StatusPreconditionFailed,
 		`{"error":{"status":412,"code":"PRECONDITION_FAILED","message":"Order cannot be accepted"}}`)))
-	if _, err := c.OrderServer(t.Context(), Order{ProductID: "AX42-1"}); !hasStatus(err, http.StatusPreconditionFailed) {
+	if _, err := c.OrderServer(t.Context(), &Order{ProductID: "AX42-1"}); !hasStatus(err, http.StatusPreconditionFailed) {
 		t.Errorf("OrderServer() error = %v, want the 412", err)
 	}
 }
@@ -122,7 +124,7 @@ func TestOrdersAreSentOneAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {
-			if _, err := c.OrderServer(t.Context(), Order{ProductID: "AX42-1"}); err != nil {
+			if _, err := c.OrderServer(t.Context(), &Order{ProductID: "AX42-1"}); err != nil {
 				t.Error(err)
 			}
 		})

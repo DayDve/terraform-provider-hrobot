@@ -94,7 +94,7 @@ func TestServerChangesDropTheCache(t *testing.T) {
 			respond(http.StatusOK, `[{"server":{"server_number":1,"server_name":"a"}}]`)(w, r)
 		case "POST /server/1":
 			respond(http.StatusOK, `{"server":{"server_number":1,"server_name":"b"}}`)(w, r)
-		case "POST /server/1/cancellation":
+		case "POST /server/1/cancellation", "POST /ip/192.0.2.1/cancellation":
 			respond(http.StatusOK, `{"cancellation":{"cancelled":true}}`)(w, r)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -104,6 +104,7 @@ func TestServerChangesDropTheCache(t *testing.T) {
 	steps := []func() error{
 		func() error { _, err := c.RenameServer(ctx, 1, "b"); return err },
 		func() error { return c.CancelServer(ctx, 1, "now", false) },
+		func() error { return c.CancelIP(ctx, "192.0.2.1") },
 	}
 	for i, change := range steps {
 		_, before := c.Servers(ctx)
@@ -116,7 +117,7 @@ func TestServerChangesDropTheCache(t *testing.T) {
 			t.Errorf("after change %d GET /server sent %d times, want %d", i, n, i+2)
 		}
 	}
-	want := []string{"server_name=b", "cancellation_date=now&reserve_location=false"}
+	want := []string{"server_name=b", "cancellation_date=now&reserve_location=false", "cancellation_date=now"}
 	if !slices.Equal(forms, want) {
 		t.Errorf("forms = %q, want %q", forms, want)
 	}

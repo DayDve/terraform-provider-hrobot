@@ -103,6 +103,13 @@ func (c *Client) CancelServer(ctx context.Context, number int, date string, rese
 	return exec(ctx, c, http.MethodPost, serverPath(number)+"/cancellation", form)
 }
 
+// CancelIP cancels an IP address of a server at once, e.g. its main IPv4 address.
+func (c *Client) CancelIP(ctx context.Context, ip string) error {
+	defer c.serverCache.drop()
+	form := url.Values{"cancellation_date": {"now"}}
+	return exec(ctx, c, http.MethodPost, "/ip/"+url.PathEscape(ip)+"/cancellation", form)
+}
+
 func serverPath(number int) string {
 	return "/server/" + strconv.Itoa(number)
 }

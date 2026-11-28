@@ -324,7 +324,7 @@ func TestAccServerTestOrder(t *testing.T) {
 		for _, a := range p.Addons {
 			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
 		}
-		tx, err := c.OrderServer(t.Context(), order)
+		tx, err := c.OrderServer(t.Context(), &order)
 		if err != nil || tx.Product.ID != p.ID || tx.Status != client.TransactionCancelled {
 			t.Fatalf("test order %+v = %+v, %v", order, tx, err)
 		}

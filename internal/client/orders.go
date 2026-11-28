@@ -42,17 +42,22 @@ type Order struct {
 	Location string
 	// Addons without primary_ipv4 order an IPv6-only server.
 	Addons []string
+	// AuthorizedKeys are fingerprints of keys stored in Robot; Robot requires one.
+	AuthorizedKeys []string
 	// Test validates the order without placing it.
 	Test bool
 }
 
-func (o Order) form() url.Values {
+func (o *Order) form() url.Values {
 	form := url.Values{"product_id": {o.ProductID}}
 	if o.Location != "" {
 		form.Set("location", o.Location)
 	}
 	for _, a := range o.Addons {
 		form.Add("addon[]", a)
+	}
+	for _, k := range o.AuthorizedKeys {
+		form.Add("authorized_key[]", k)
 	}
 	if o.Test {
 		form.Set("test", "true")
@@ -61,7 +66,7 @@ func (o Order) form() url.Values {
 }
 
 // matches reports whether a transaction may be the result of the order.
-func (o Order) matches(t *Transaction) bool {
+func (o *Order) matches(t *Transaction) bool {
 	return t.Product.ID == o.ProductID &&
 		(o.Location == "" || t.Product.Location != nil && *t.Product.Location == o.Location) &&
 		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons)))
@@ -70,7 +75,7 @@ func (o Order) matches(t *Transaction) bool {
 // OrderServer orders a server and returns the accepted order. Orders are sent one at a
 // time: an order that fails without an answer from the API is never repeated, it is
 // looked up among the orders that were not there before it was sent.
-func (c *Client) OrderServer(ctx context.Context, o Order) (Transaction, error) {
+func (c *Client) OrderServer(ctx context.Context, o *Order) (Transaction, error) {
 	c.orderMu.Lock()
 	defer c.orderMu.Unlock()
 
@@ -87,7 +92,7 @@ func (c *Client) OrderServer(ctx context.Context, o Order) (Transaction, error) 
 }
 
 // findOrder looks for the order that failed with orderErr among the new orders.
-func (c *Client) findOrder(ctx context.Context, o Order, before []Transaction, orderErr error) (Transaction, error) {
+func (c *Client) findOrder(ctx context.Context, o *Order, before []Transaction, orderErr error) (Transaction, error) {
 	after, err := c.ServerTransactions(ctx)
 	if err != nil {
 		return Transaction{}, fmt.Errorf("%w; whether the server was ordered is unknown, listing the orders failed: %w", orderErr, err)
