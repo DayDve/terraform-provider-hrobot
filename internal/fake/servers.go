@@ -56,10 +56,12 @@ type servers struct {
 	products      []Product
 	orders        []*transaction
 	deliveryAfter int
+	keys          *keys // the keys an order may name
 }
 
-func registerServers(mux *http.ServeMux, o *options) {
+func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	s := &servers{
+		keys:          k,
 		list:          slices.SortedFunc(slices.Values(o.servers), func(a, b Server) int { return cmp.Compare(a.Number, b.Number) }),
 		next:          1000,
 		products:      o.products,
@@ -76,6 +78,7 @@ func registerServers(mux *http.ServeMux, o *options) {
 	mux.HandleFunc("POST /server/{number}", s.rename)
 	mux.HandleFunc("GET /server/{number}/cancellation", s.cancellation)
 	mux.HandleFunc("POST /server/{number}/cancellation", s.cancel)
+	mux.HandleFunc("POST /ip/{ip}/cancellation", s.cancelIP)
 	mux.HandleFunc("GET /order/server/product", s.listProducts)
 	mux.HandleFunc("GET /order/server/transaction", s.listOrders)
 	mux.HandleFunc("POST /order/server/transaction", s.order)
@@ -105,6 +108,9 @@ type cancellation struct {
 	Reserved            bool    `json:"reserved"`
 	CancellationDate    *string `json:"cancellation_date"`
 }
+
+// cancelNow is the cancellation date that cancels at once.
+const cancelNow = "now"
 
 // earliestCancellation is today: the fake has no minimum contract periods.
 func earliestCancellation() string {
@@ -144,14 +150,14 @@ func (s *servers) cancel(w http.ResponseWriter, r *http.Request) {
 		api.WriteError(w, http.StatusConflict, "SERVER_CANCELLATION_RESERVE_LOCATION_FALSE_ONLY",
 			"It is not possible to reserve the location. Remove parameter reserve_location or set value to 'false'")
 		return
-	case date != "now" && date < earliestCancellation():
+	case date != cancelNow && date < earliestCancellation():
 		writeInvalid(w, "cancellation_date")
 		return
 	}
 	srv.Cancelled = true
 	srv.cancellationDate = &date
 	writeCancellation(w, srv)
-	if date == "now" {
+	if date == cancelNow {
 		s.list = slices.DeleteFunc(s.list, func(x Server) bool { return x.Number == srv.Number })
 	}
 }

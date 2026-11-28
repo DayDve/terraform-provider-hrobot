@@ -64,6 +64,14 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 		writeInvalid(w, "addon")
 		return
 	}
+	switch keys := r.PostForm["authorized_key[]"]; { // the fake takes no password
+	case len(keys) == 0:
+		writeMissing(w, "authorized_key")
+		return
+	case !s.keys.haveAll(keys):
+		writeInvalid(w, "authorized_key")
+		return
+	}
 
 	now := time.Now()
 	t := &transaction{

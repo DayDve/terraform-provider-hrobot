@@ -36,8 +36,7 @@ func New(ctx context.Context, onViolation func(error), opts ...Option) (*Fake, e
 		opt(&o)
 	}
 	mux := http.NewServeMux()
-	registerKeys(mux)
-	registerServers(mux, &o)
+	registerServers(mux, &o, registerKeys(mux))
 	validated, err := api.NewValidator(ctx, mux, onViolation)
 	if err != nil {
 		return nil, err

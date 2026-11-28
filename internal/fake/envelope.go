@@ -26,11 +26,21 @@ func writeList[T any](w http.ResponseWriter, name string, items []T, notFoundCod
 
 // writeInvalid reports an input parameter with an invalid value.
 func writeInvalid(w http.ResponseWriter, field string) {
+	writeInputError(w, nil, []string{field})
+}
+
+// writeMissing reports a required input parameter that is missing.
+func writeMissing(w http.ResponseWriter, field string) {
+	writeInputError(w, []string{field}, nil)
+}
+
+// writeInputError answers INVALID_INPUT; Robot sends null for an empty list.
+func writeInputError(w http.ResponseWriter, missing, invalid []string) {
 	api.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{
 		"status":  http.StatusBadRequest,
 		"code":    "INVALID_INPUT",
 		"message": "Invalid input parameters",
-		"missing": nil,
-		"invalid": []string{field},
+		"missing": missing,
+		"invalid": invalid,
 	}})
 }

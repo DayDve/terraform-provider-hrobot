@@ -32,13 +32,24 @@ type keys struct {
 	byFingerprint map[string]key
 }
 
-func registerKeys(mux *http.ServeMux) {
+func registerKeys(mux *http.ServeMux) *keys {
 	k := &keys{byFingerprint: map[string]key{}}
 	mux.HandleFunc("GET /key", k.list)
 	mux.HandleFunc("POST /key", k.create)
 	mux.HandleFunc("GET /key/{fingerprint}", k.get)
 	mux.HandleFunc("POST /key/{fingerprint}", k.rename)
 	mux.HandleFunc("DELETE /key/{fingerprint}", k.delete)
+	return k
+}
+
+// haveAll reports whether every fingerprint is of a stored key.
+func (k *keys) haveAll(fingerprints []string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return !slices.ContainsFunc(fingerprints, func(f string) bool {
+		_, ok := k.byFingerprint[f]
+		return !ok
+	})
 }
 
 func (k *keys) list(w http.ResponseWriter, _ *http.Request) {

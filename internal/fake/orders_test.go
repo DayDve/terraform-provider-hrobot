@@ -15,15 +15,28 @@ var ax42 = WithProducts(Product{
 	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Min: 2, Max: 2}},
 })
 
+// storeKey stores the test key in the fake and returns its fingerprint, for orders.
+func storeKey(t *testing.T, c *client.Client) []string {
+	t.Helper()
+	k, err := c.CreateSSHKey(t.Context(), "me", testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []string{k.Fingerprint}
+}
+
 func TestOrderDeliversAServer(t *testing.T) {
 	c := newClient(t, ax42, WithServers(Server{Number: 1}))
 	ctx := t.Context()
+	keys := storeKey(t, c)
 
-	if tx, err := c.OrderServer(ctx, &client.Order{ProductID: "AX42-1", Location: "HEL1", Test: true}); err != nil ||
+	if tx, err := c.OrderServer(ctx, &client.Order{ProductID: "AX42-1", Location: "HEL1", AuthorizedKeys: keys, Test: true}); err != nil ||
 		tx.Status != client.TransactionCancelled {
 		t.Fatalf("test order = %+v, %v; want it cancelled", tx, err)
 	}
-	tx, err := c.OrderServer(ctx, &client.Order{ProductID: "AX42-1", Location: "HEL1", Addons: []string{"primary_ipv4"}})
+	tx, err := c.OrderServer(ctx, &client.Order{
+		ProductID: "AX42-1", Location: "HEL1", Addons: []string{"primary_ipv4"}, AuthorizedKeys: keys,
+	})
 	if err != nil || tx.Status != client.TransactionInProcess || tx.ServerNumber != nil {
 		t.Fatalf("OrderServer() = %+v, %v", tx, err)
 	}
@@ -36,25 +49,38 @@ func TestOrderDeliversAServer(t *testing.T) {
 	}
 	srv, err := c.Server(ctx, *tx.ServerNumber)
 	if err != nil || srv == nil || srv.Product != "AX42" || srv.Datacenter != "HEL1-DC1" || srv.IPv4 == nil {
-		t.Errorf("delivered server = %+v, %v", srv, err)
+		t.Fatalf("delivered server = %+v, %v", srv, err)
+	}
+
+	if err := c.CancelIP(ctx, *srv.IPv4); err != nil {
+		t.Fatal(err)
+	}
+	if srv, err := c.Server(ctx, srv.Number); err != nil || srv.IPv4 != nil || srv.IPs != nil {
+		t.Errorf("server after cancelling its IPv4 = %+v, %v", srv, err)
+	}
+	if err := c.CancelIP(ctx, "192.0.2.250"); !client.IsNotFound(err) {
+		t.Errorf("CancelIP() of an unknown address = %v, want 404", err)
 	}
 }
 
-func TestOrderChecksTheCatalog(t *testing.T) {
+func TestOrderChecksTheCatalogAndKeys(t *testing.T) {
 	c := newClient(t, ax42)
+	keys := storeKey(t, c)
 	for _, o := range []client.Order{
-		{ProductID: "AX42-2", Location: "FSN1"},
-		{ProductID: "AX42-1"}, // offered at two locations
-		{ProductID: "AX42-1", Location: "NBG1"},
-		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv6"}},
-		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv4", "primary_ipv4"}},
-		{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4"}}, // needs it twice
+		{ProductID: "AX42-2", Location: "FSN1", AuthorizedKeys: keys},
+		{ProductID: "AX42-1", AuthorizedKeys: keys}, // offered at two locations
+		{ProductID: "AX42-1", Location: "NBG1", AuthorizedKeys: keys},
+		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv6"}, AuthorizedKeys: keys},
+		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv4", "primary_ipv4"}, AuthorizedKeys: keys},
+		{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4"}, AuthorizedKeys: keys}, // needs it twice
+		{ProductID: "AX42-1", Location: "FSN1"},
+		{ProductID: "AX42-1", Location: "FSN1", AuthorizedKeys: []string{"00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff"}},
 	} {
 		if _, err := c.OrderServer(t.Context(), &o); !client.IsAPIError(err) {
 			t.Errorf("OrderServer(%+v) error = %v, want INVALID_INPUT", o, err)
 		}
 	}
-	twice := client.Order{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4", "primary_ipv4"}}
+	twice := client.Order{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4", "primary_ipv4"}, AuthorizedKeys: keys}
 	if _, err := c.OrderServer(t.Context(), &twice); err != nil {
 		t.Errorf("OrderServer(%+v) = %v", twice, err)
 	}
