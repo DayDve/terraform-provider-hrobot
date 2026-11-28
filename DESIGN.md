@@ -7,6 +7,8 @@
 - Full server lifecycle — order, rename, OS reinstall, cancel, import — with explicit opt-in
   for anything that costs money or destroys data.
 - Testable without real servers: a stateful fake API validated against our own OpenAPI spec.
+- What the Robot web interface does, through the API only: Terraform never connects to the
+  servers it manages.
 
 ## Stack
 
@@ -138,22 +140,20 @@ the docs differ from reality — consult it when writing the spec.
 | `username` | `HROBOT_USERNAME` | webservice user |
 | `password` | `HROBOT_PASSWORD` | sensitive |
 | `endpoint` | `HROBOT_ENDPOINT` | default `https://robot-ws.your-server.de`; used by tests |
-| `ssh.agent` | — | use ssh-agent (`SSH_AUTH_SOCK`), default `true` |
-| `ssh.private_key` | — | optional, sensitive |
-
-SSH is needed only for `installimage` installations. Like a provisioner `connection` block,
-provider configuration is never stored in state, so the private key does not leak there.
 
 ### Safety switches
 
 Destructive or paid operations require an explicit environment variable. Without it the
-provider fails **at plan time** with a clear error, never in the middle of an apply.
+provider fails **at plan time** with a clear error, never in the middle of an apply; only the
+one-shot `dist` and `boot` are ignored with a warning instead (see OS and boot).
 
 | Env var | Allows | Why |
 |---|---|---|
 | `HROBOT_ALLOW_SERVER_ORDER=true` | ordering a server (create, replace) | costs money |
 | `HROBOT_ALLOW_SERVER_CANCEL=true` | cancelling a server (destroy, replace) | destroys the server |
-| `HROBOT_ALLOW_SERVER_REINSTALL=true` | changing the `os` block, or adding it to an existing server | wipes the disks |
+| `HROBOT_ALLOW_SERVER_REINSTALL=true` | installing a `dist` on an existing server | wipes the disks |
+| `HROBOT_ALLOW_SERVER_RESET=true` | changing `boot` (rescue on or off, then a reset) | interrupts the server |
+| `HROBOT_ALLOW_IP_CANCEL=true` | removing `primary_ipv4` from `addons` | the address is gone for good |
 
 Import, reads and non-destructive updates (e.g. server name) never require a switch.
 To stop managing a server without cancelling it, use a `removed` block with
@@ -164,7 +164,7 @@ To stop managing a server without cancelling it, use a `removed` block with
 | Resource | Data sources | API |
 |---|---|---|
 | `hrobot_ssh_key` | `hrobot_ssh_key`, `hrobot_ssh_keys` | `/key` |
-| `hrobot_server` | `hrobot_server`, `hrobot_servers`, `hrobot_server_products` | `/server`, `/order/server`, `/boot/{n}/linux`, `/boot/{n}/rescue`, `/reset` |
+| `hrobot_server` | `hrobot_server`, `hrobot_servers`, `hrobot_server_products` | `/server`, `/order/server`, `/boot/{n}/linux`, `/boot/{n}/rescue`, `/reset`, `/ip/{ip}/cancellation` |
 | `hrobot_auction_server` | — | `/order/server_market`, the rest as above |
 | `hrobot_vswitch` | `hrobot_vswitch` | `/vswitch` |
 | `hrobot_firewall` | — | `/firewall/{n}` |
@@ -173,9 +173,10 @@ To stop managing a server without cancelling it, use a `removed` block with
 `hrobot_vswitch` lists its member servers inline (`servers`), there is no separate attachment
 resource. `hrobot_firewall` keeps its rules inline; reuse goes through Terraform locals / modules.
 
-Out of scope: reset / Wake-on-LAN / rescue as standalone operations, traffic statistics,
-Storage Box, traffic warnings. Reset and rescue are used internally (reinstall) and may later be
-exposed as Terraform actions.
+Out of scope: anything the Robot web interface does not offer, and of what it offers:
+monitoring (absent from the API), Wake-on-LAN, VNC and Windows installations, traffic
+statistics, Storage Box, traffic warnings. Installing beyond a Hetzner image (`installimage`,
+cloud-init) is left to configuration management, started from the rescue system.
 
 ## SSH keys: `hrobot_ssh_key`
 
@@ -210,23 +211,8 @@ OS installation; they differ only in how the server is ordered.
 |---|---|---|
 | Order | `POST /order/server/transaction` | `POST /order/server_market/transaction` |
 | `product_id` | product variant, e.g. `AX42-1` (see `hrobot_server_products`) | Server AuctionID (integer), copied from the auction page |
-| Order parameters | `product_id`, `location`, `addons` | `product_id`, `addons` |
+| Order parameters | `product_id`, `location`, `addons`, `authorized_keys`, `dist` | `product_id`, `addons`, `authorized_keys`, `dist` |
 | Billing | — | hourly with a monthly cap |
-
-```hcl
-resource "hrobot_server" "app1" {
-  product_id = "AX42-1"
-  location   = "FSN1"
-  name       = "app1"
-
-  os {
-    dist            = "Ubuntu 24.04 LTS base"        # installed by Hetzner
-    # installimage  = file("installimage/app.conf")  # OR our own installimage config
-    authorized_keys = [hrobot_ssh_key.me.fingerprint]
-    # user_data     = file("cloud-init/app.yaml")    # cloud-init, installimage only
-  }
-}
-```
 
 ### Reading servers
 
@@ -259,15 +245,16 @@ Data sources: `hrobot_server` by `server_number`, `hrobot_servers` lists all ser
 
 `hrobot_server_products` lists the standard products for ordering (`GET /order/server/product`)
 as a map by product ID: `name`, `description`, `traffic`, `dists` (installable images, also used
-to check `os.dist`), `locations`, `addons` (`id`, `name`, `min`, `max`). Prices are not exposed:
+to check `dist`), `locations`, `addons` (`id`, `name`, `min`, `max`). Prices are not exposed:
 nothing in a configuration decides on them.
 
 - Product IDs are variants that differ only in their description: `AX42-1`, `AX42-2`,
   `Dell PowerEdge™ R470 DX154-1`. A server reports the product name instead (`AX42` in
   `GET /server`), so `product_id` cannot be recovered on import.
 - Auction lots are given by their ID, copied from the auction page; there is no auction data
-  source and no automatic selection. All lots offer only the rescue system: auction servers are
-  installed with `installimage`.
+  source and no automatic selection. The catalog lists only the rescue system for every lot, so
+  lots are delivered in it, yet the order takes a `dist` to preinstall; a test order checks that
+  Robot accepts one.
 - The auction catalog of the API (`GET /order/server_market/product`) matches the public page
   <https://www.hetzner.com/sb/> (its feed `live_data_sb.json`): same lot IDs, same net prices
   (checked 2026-11-27 on a test account, 69 lots). The Robot web interface shows fewer lots at
@@ -282,10 +269,11 @@ nothing in a configuration decides on them.
 
 | Operation | API | Switch |
 |---|---|---|
-| Create | order → poll `GET .../transaction/{id}` until `ready` → OS installation if `os` is set | ORDER |
+| Create | order (with `dist`, if set) → poll `GET .../transaction/{id}` until `ready` | ORDER |
 | Read | the cached `GET /server` list | — |
 | Rename | `POST /server/{n}` (`server_name`) | — |
-| OS (re)install | see below | REINSTALL (not on create) |
+| OS install, boot | see OS and boot | REINSTALL, RESET |
+| IPv4 cancellation | `POST /ip/{ip}/cancellation` (`now`) | IP_CANCEL |
 | Delete | `POST /server/{n}/cancellation` | CANCEL |
 | Import | the cached `GET /server` list | — |
 
@@ -295,8 +283,8 @@ nothing in a configuration decides on them.
 |---|---|
 | `product_id`, `location` | `hrobot_server`: **replace** (cancel + order); `hrobot_auction_server`: order-only, ignored after create (the lot is gone once bought) |
 | `name` | in-place rename |
-| `os` block | in-place OS reinstall (see below) |
-| `addons` | order-only, ignored after create; empty by default |
+| `authorized_keys`, `dist`, `boot` | one-shot: used by the action they belong to (see OS and boot) |
+| `addons` | chosen on order; afterwards only removing `primary_ipv4` (IPv4 cancellation) |
 | `cancellation_date` (default `now`), `reserve_location` (default `false`) | used on destroy only |
 | `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id` | computed |
 
@@ -324,17 +312,30 @@ Ordering:
   address**. The provider never adds a paid addon by itself; the documentation says so up front.
   `addons` is a list, not a set: a product may need an addon more than once (`min` and `max` in
   the catalog; e.g. `primary_ipv4` exactly twice), and Robot checks the counts.
-- Robot accepts no order without an SSH key or a root password, so ordering needs the `os`
-  block (its `authorized_keys`); an imported server may have none.
+
+Addons after the order:
+
+- The web interface changes no addons of an existing server, and neither does the API, with
+  one exception: the main IPv4 address can be cancelled (`/ip/{ip}/cancellation`).
+  Removing `primary_ipv4` from `addons` therefore cancels it, at once; any other change of
+  `addons`, adding `primary_ipv4` back included, fails at plan time. Products that need an IPv4
+  address (Dell, Mac Mini) are expected to refuse the cancellation; Robot's error is reported.
+- Whether a server keeps `primary_ipv4` is read back: an address cancelled outside Terraform
+  drops it from `addons` in state, and the configuration has to follow, since adding it back
+  fails.
+- Ordering a main IPv4 for a server without one is not known to be possible: Robot offers
+  `additional_ipv4`, subnets and failover IPs to a server with an IPv4 address
+  (`GET /order/server_addon/{n}/product`), and every server checked had one.
 
 Import:
 
-- `product_id`, `location` and `addons` cannot be read back (a server reports `AX52`, not the
-  variant `AX52-1`), so they are null after import. The first plan takes them from the
+- `product_id`, `location` and `addons` cannot be read back exactly (a server reports `AX52`,
+  not the variant `AX52-1`), so they are null after import. The first plan takes them from the
   configuration as an in-place update that only records them, without an API call and without
   replacing the server, provided they match the server: `product_id` is a variant of the
-  server's product and `location` starts the `datacenter` (`FSN1` for `FSN1-DC14`). A mismatch
-  fails the plan: the wrong server was imported.
+  server's product, `location` starts the `datacenter` (`FSN1` for `FSN1-DC14`) and `addons`
+  lists `primary_ipv4` exactly when the server has an IPv4 address. A mismatch fails the plan:
+  the wrong server was imported.
 - A cancelled server cannot be imported: withdraw the cancellation in Robot first.
 - `location` replaces the server only when it names another location than the server is in:
   setting the current one (`FSN1` for `FSN1-DC14`) or removing it only updates the state.
@@ -349,83 +350,71 @@ Cancellation:
 - A server cancelled outside Terraform warns at plan time; once it is gone from the server list,
   the resource leaves the state. Withdrawing a cancellation is not supported.
 
-### OS installation: the `os` block
+### OS and boot
 
-Installation is an action, not an infrastructure object, so it is an optional block of the
-server, not a resource. The block records the installation Terraform performed; the OS itself
-cannot be read back from the API.
+The provider does what the Robot web interface does with a server: install an image of Hetzner
+(`dist`) and boot the server normally or into the rescue system. Anything beyond — own
+partitioning with `installimage`, cloud-init, configuration — belongs to configuration
+management such as Ansible, started from the rescue system. Terraform talks to the Robot API
+only, never to the servers: a CI runner has a different address on every run, and a server may
+have no public IPv4 at all.
 
-- Exactly one of `dist` (Hetzner installs) or `installimage` (our config: RAID, partitions,
-  extra disks bought with the server).
-- `authorized_keys` (**required**) — fingerprints of keys stored in Robot.
-- `user_data` (optional, `installimage` only) — cloud-init config applied on first boot.
-  `dist` + `user_data` fails at plan time: Hetzner's installation has no hook for it.
+```hcl
+resource "hrobot_server" "app1" {
+  product_id      = "AX42-1"
+  location        = "FSN1"
+  addons          = ["primary_ipv4"]
+  name            = "app1"
+  authorized_keys = [hrobot_ssh_key.me.fingerprint]
+  dist            = "Ubuntu 24.04 LTS base" # null: delivered in the rescue system
+  boot            = "normal"                # normal | rescue
+}
+```
 
-| Case | Mechanism |
-|---|---|
-| Create with `dist` | `dist` is passed with the order |
-| Create with `installimage` | order → rescue → `installimage` over SSH → reboot |
-| Change of `dist` | `POST /boot/{n}/linux` → `POST /reset/{n}` → wait |
-| Change of `installimage` | rescue → `installimage` over SSH → reboot |
-| `os` added to an existing server (e.g. after import) | treated as a reinstall |
-| `os` removed | nothing happens |
-| only `authorized_keys` changed | nothing happens; applied on the next install |
-| `user_data` changed | reinstall (it is part of the installation) |
+- `authorized_keys` (**required**): fingerprints of keys stored in Robot, given to every system
+  an action brings up — the delivered one, an installation, the rescue system. Robot accepts no
+  order without a key or a root password, and the provider never sends a password.
+- `dist`: an image of `hrobot_server_products` (`dists`). Null orders the server without an
+  installation: Robot delivers it in the rescue system (it answers `dist = "Rescue system"`).
+  `"Rescue system"` itself is refused at plan time: that is `boot = "rescue"`.
+- `boot`: `normal` (rescue off, then a reset) or `rescue` (rescue on with `authorized_keys`, then
+  a reset). The reset is `hw`, the reset button of the web interface.
 
-- After import the block is empty in state, so an imported server with an `os` block in the
-  configuration fails at plan time unless REINSTALL is allowed: configuration and reality never
-  silently diverge.
-- A failed installation leaves the previous `os` value in state; the next apply retries it.
-- Reinstalls done outside Terraform are not detected (documented limitation).
-- `lang` is not exposed: Linux images offer only `en`, which the client always sends.
+These three attributes are **one-shot**, like the parameters of an order: they are used by the
+action they belong to, and the state records the values of the last action Terraform performed.
+Robot cannot report whether a server runs its OS or the rescue system — only whether the rescue
+system is armed for the next boot — so reads never change them, and actions taken in the web
+interface are not seen.
 
-#### Root password
+| Change against the state | Without the switch | With the switch |
+|---|---|---|
+| `dist` | ignored, with a warning | REINSTALL: `POST /boot/{n}/linux` → reset → `boot = "normal"` |
+| `boot` | ignored, with a warning | RESET: `POST` / `DELETE /boot/{n}/rescue` → reset |
+| only `authorized_keys` | ignored: recorded by the next action | — |
 
-There is no password attribute; the root password is never set by Terraform.
-`installimage` disables it whenever SSH keys are present (rescue activated with keys): root gets
-`*` in `/etc/shadow` and `PermitRootLogin without-password`. Without keys it would copy the
-Hetzner-generated rescue password into the new system — hence `authorized_keys` is required and
-`FORCE_PASSWORD` is not supported. Orders pass `authorized_key[]`, never `password`.
-Whether Hetzner's own `dist` installation leaves a password when keys are given is to be checked
-on a live server. A password, if really needed, is set as a hash via `user_data`.
-
-#### Cloud-init (`user_data`)
-
-`installimage` has no cloud-init support but runs a post-install script inside the chroot of the
-new system (`-x <file>`). The provider generates that script:
-
-1. installs the `cloud-init` package;
-2. writes the NoCloud seed `/var/lib/cloud/seed/nocloud/{user-data,meta-data}` — no
-   `network-config`; `instance-id` is unique per installation;
-3. writes `/etc/cloud/cloud.cfg.d/99-hrobot.cfg` with `network: {config: disabled}` and
-   `datasource_list: [NoCloud, None]`;
-4. installs a systemd unit ordered after `cloud-final.service` that creates
-   `/etc/cloud/cloud-init.disabled`, so cloud-init runs exactly once.
-
-Network configuration stays with `installimage`: cloud-init takes network settings only from
-system config and the datasource, never from user data, and both are locked down above.
-Explicit `runcmd` / `write_files` can still change anything — that is the user's call.
-A raw `post_install` script is not exposed (YAGNI) until cloud-init proves insufficient.
-
-`installimage` flow: activate rescue with `authorized_keys` → reset → wait for SSH with the rescue
-host key from the activation response → upload the config and run `installimage` → reboot →
-wait for SSH with a **different** host key.
-
-The SSH key is checked **only when the plan contains an `installimage` installation**: then, at
-plan time, a key from ssh-agent / `ssh.private_key` must match one of `authorized_keys` registered
-in Robot, otherwise the plan fails listing local and Robot fingerprints. Without such an
-installation SSH is not used at all: no agent is required and the `ssh` block may be omitted.
-Keys are never uploaded implicitly.
+- After an order `boot` is `normal` with a `dist` and `rescue` without one.
+- After import `dist` and `boot` are null: Terraform did nothing yet. The first value set is a
+  change like any other (a `dist` reinstalls, a `boot` resets), under the same switches;
+  `authorized_keys` is taken from the configuration.
+- A new `dist` together with `boot = "rescue"` fails at plan time: an installation boots its OS.
+- An action is done when Robot reports the job taken (`active` is `false` again on
+  `/boot/{n}/linux` or `/boot/{n}/rescue`): the server has booted it. An installation then goes
+  on by itself, as after the web interface. Waiting is limited by the `update` timeout; on
+  timeout the action fails and the state keeps its previous values, so the next apply repeats it.
+- A server whose reset types (`GET /reset/{n}`) lack `hw` fails the plan of an action.
+- The root password is never set: actions always pass keys, and a password in an answer of
+  Robot is never stored.
 
 ## Backlog (after the core is done)
 
-- Terraform actions for reset / rescue.
+- A Terraform action for a plain reset, without a change of `boot`.
 - Standalone fake server binary (`cmd/hrobot-fake`) for manual `terraform apply` runs.
-- Detect OS reinstalls done through Robot: compare the host key of `GET /boot/{n}/linux/last`
-  with the one of our installation and clear `os` in state on mismatch (then the import rule
-  applies). Manual `installimage` from rescue stays undetectable.
+- Ordering `primary_ipv4` for a server without an IPv4 address, if Robot offers it there.
 - `hrobot_failover`. Runtime switching (keepalived and the like) fights with Terraform:
   document `ignore_changes = [active_server_ip]`.
 - `hrobot_firewall_template` (mainly for `is_default`, applied to newly ordered servers).
 - Additional IPs and subnets: `hrobot_server_addon`, `hrobot_ips`, `hrobot_subnets`,
-  separate MACs (`hrobot_ip_mac`, `hrobot_subnet_mac`).
+  separate MACs (`hrobot_ip_mac`, `hrobot_subnet_mac`). Robot offers `additional_ipv4`,
+  `subnet_ipv4_24` … `_29`, failover IPs and subnets (`GET /order/server_addon/{n}/product`);
+  orders of IPv4 need a RIPE `reason`, and an address ordered for an existing server has to be
+  configured in its OS by hand.
