@@ -40,6 +40,20 @@ func (s *servers) serve(answer func(http.ResponseWriter, *Server)) http.HandlerF
 	}
 }
 
+// booted answers with a boot job after counting the read: a reset server takes its jobs
+// on the configured read.
+func booted(write func(http.ResponseWriter, *Server)) func(http.ResponseWriter, *Server) {
+	return func(w http.ResponseWriter, srv *Server) {
+		if srv.booting > 0 {
+			srv.booting--
+			if srv.booting == 0 {
+				srv.linux, srv.rescue = nil, false
+			}
+		}
+		write(w, srv)
+	}
+}
+
 func writeLinux(w http.ResponseWriter, srv *Server) {
 	b := &linuxBoot{ServerNumber: srv.Number, Dist: []string{}, Lang: []string{"en"}, AuthorizedKey: []any{}, HostKey: []any{}}
 	if srv.linux != nil {
@@ -108,7 +122,7 @@ func writeResetTypes(w http.ResponseWriter, srv *Server) {
 	}})
 }
 
-// reset reboots a server at once, and so takes the armed jobs.
+// reset reboots a server, which takes the armed jobs on a later read of them.
 func (s *servers) reset(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,6 +135,6 @@ func (s *servers) reset(w http.ResponseWriter, r *http.Request) {
 		writeInvalid(w, "type")
 		return
 	}
-	srv.linux, srv.rescue = nil, false
+	srv.booting = s.deliveryAfter
 	api.WriteJSON(w, http.StatusOK, map[string]any{"reset": map[string]any{"server_number": srv.Number, "type": typ}})
 }

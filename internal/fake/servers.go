@@ -32,6 +32,7 @@ type Server struct {
 	cancellationDate *string
 	linux            *string // the image armed for the next boot
 	rescue           bool    // whether the rescue system is armed for the next boot
+	booting          int     // reads of a boot job left until a reset server has taken it
 }
 
 // Subnet is a subnet routed to a server.
@@ -46,8 +47,9 @@ func WithServers(servers ...Server) Option {
 	return func(o *options) { o.servers = append(o.servers, servers...) }
 }
 
-// WithDeliveryAfter makes ordered servers ready on the given read of their order
-// (2 by default, so that waiting is exercised).
+// WithDeliveryAfter makes ordered servers ready on the given read of their order, and
+// a reset server take its boot jobs on the given read of them (2 by default, so that
+// waiting is exercised).
 func WithDeliveryAfter(reads int) Option {
 	return func(o *options) { o.deliveryAfter = reads }
 }
@@ -83,13 +85,13 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	mux.HandleFunc("GET /server/{number}/cancellation", s.serve(writeCancellation))
 	mux.HandleFunc("POST /server/{number}/cancellation", s.cancel)
 	mux.HandleFunc("POST /ip/{ip}/cancellation", s.cancelIP)
-	mux.HandleFunc("GET /boot/{number}/linux", s.serve(writeLinux))
+	mux.HandleFunc("GET /boot/{number}/linux", s.serve(booted(writeLinux)))
 	mux.HandleFunc("POST /boot/{number}/linux", s.armLinux)
 	mux.HandleFunc("DELETE /boot/{number}/linux", s.serve(func(w http.ResponseWriter, srv *Server) {
 		srv.linux = nil
 		writeLinux(w, srv)
 	}))
-	mux.HandleFunc("GET /boot/{number}/rescue", s.serve(writeRescue))
+	mux.HandleFunc("GET /boot/{number}/rescue", s.serve(booted(writeRescue)))
 	mux.HandleFunc("POST /boot/{number}/rescue", s.armRescue)
 	mux.HandleFunc("DELETE /boot/{number}/rescue", s.serve(func(w http.ResponseWriter, srv *Server) {
 		srv.rescue = false
