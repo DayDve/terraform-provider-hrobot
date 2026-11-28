@@ -379,8 +379,11 @@ resource "hrobot_server" "app1" {
   `"Rescue system"` itself is refused at plan time: that is `boot = "rescue"`.
 - `boot`: `normal` (rescue off, then a reset) or `rescue` (rescue on with `authorized_keys`, then
   a reset). The reset is `hw`, the reset button of the web interface.
+- `install_count` (default `0`): raising it installs `dist` again, for reinstalling the same
+  image as the web interface can; lowering it fails at plan time, so that rolling back a
+  configuration never reinstalls by accident.
 
-These three attributes are **one-shot**, like the parameters of an order: they are used by the
+These attributes are **one-shot**, like the parameters of an order: they are used by the
 action they belong to, and the state records the values of the last action Terraform performed.
 Robot cannot report whether a server runs its OS or the rescue system — only whether the rescue
 system is armed for the next boot — so reads never change them, and actions taken in the web
@@ -388,19 +391,29 @@ interface are not seen.
 
 | Change against the state | Without the switch | With the switch |
 |---|---|---|
-| `dist` | ignored, with a warning | REINSTALL: `POST /boot/{n}/linux` → reset → `boot = "normal"` |
+| `dist`, or a higher `install_count` | ignored, with a warning | REINSTALL: `POST /boot/{n}/linux` → reset → `boot = "normal"` |
 | `boot` | ignored, with a warning | RESET: `POST` / `DELETE /boot/{n}/rescue` → reset |
 | only `authorized_keys` | ignored: recorded by the next action | — |
 
-- After an order `boot` is `normal` with a `dist` and `rescue` without one.
+- After an order `boot` is `normal` with a `dist` and `rescue` without one; a `boot` in the
+  configuration that says otherwise fails at plan time.
+- Removing an attribute from the configuration keeps its value in state and does nothing.
+- An undelivered order ignores changes, with a warning, until the server is delivered.
+- `dist` is not checked at plan time (except `"Rescue system"`): Robot refuses an unknown image
+  both in the order and in `POST /boot/{n}/linux`, before anything is ordered or reset. The
+  language is always `en`, the only one Robot offers.
+- Before arming an installation or the rescue system, whatever is armed is disarmed
+  (`DELETE /boot/{n}/linux`, `/rescue`), so a repeated action and jobs left in the web interface
+  do not get in the way.
 - After import `dist` and `boot` are null: Terraform did nothing yet. The first value set is a
   change like any other (a `dist` reinstalls, a `boot` resets), under the same switches;
   `authorized_keys` is taken from the configuration.
 - A new `dist` together with `boot = "rescue"` fails at plan time: an installation boots its OS.
 - An action is done when Robot reports the job taken (`active` is `false` again on
   `/boot/{n}/linux` or `/boot/{n}/rescue`): the server has booted it. An installation then goes
-  on by itself, as after the web interface. Waiting is limited by the `update` timeout; on
-  timeout the action fails and the state keeps its previous values, so the next apply repeats it.
+  on by itself, as after the web interface. Waiting is limited by the `update` timeout (30
+  minutes by default, polled every 30 seconds); on timeout the action fails and the state keeps
+  its previous values, so the next apply repeats it.
 - A server whose reset types (`GET /reset/{n}`) lack `hw` fails the plan of an action.
 - The root password is never set: actions always pass keys, and a password in an answer of
   Robot is never stored.
