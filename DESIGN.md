@@ -118,6 +118,8 @@ the docs differ from reality — consult it when writing the spec.
 - Server orders are never placed for real. The order request is checked by a client test that
   sends it with `test=true` through the validating proxy (in `smoke` only, never in
   `smoke-readonly`); Terraform cannot run it, since no server is ever delivered.
+- Accounts with ordering disabled (production accounts usually are) answer 401 on the order
+  endpoints: the real API tests that read them skip there.
 - Real API runs go through a local validating proxy (the same validator as the fake) in front of
   `robot-ws.your-server.de`, so real requests and responses are checked against the spec and the
   spec cannot drift from reality. Provider and client code stay unaware of it.
@@ -314,14 +316,16 @@ Ordering:
   parallel. Two concurrent orders for the same product would make reconciliation ambiguous.
 - An order `POST` that fails with a network error is never retried. The provider reconciles via
   the transaction list instead, listed right before the request (no clock comparison): exactly
-  one new transaction for the same product (and location) → adopt it and keep waiting; none →
+  one new transaction for the same product (location and addons) → adopt it and keep waiting; none →
   a plain error, the next apply orders again; several (another process ordered at the same
   time) → an error listing the transaction IDs. The order `comment` cannot be used as a marker:
   a comment sends the order to manual processing.
 - `addons` are empty by default, as in Robot: **without `primary_ipv4` the server has no IPv4
   address**. The provider never adds a paid addon by itself; the documentation says so up front.
-- An order without an `os` block sends no `dist`, keys or password: Hetzner delivers the server
-  with its defaults, to be installed by hand or by a later `os` block.
+  `addons` is a list, not a set: a product may need an addon more than once (`min` and `max` in
+  the catalog; e.g. `primary_ipv4` exactly twice), and Robot checks the counts.
+- Robot accepts no order without an SSH key or a root password, so ordering needs the `os`
+  block (its `authorized_keys`); an imported server may have none.
 
 Import:
 
