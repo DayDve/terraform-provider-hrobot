@@ -14,11 +14,17 @@ A dedicated server ordered from the standard products. Ordering costs money and 
 
 ```terraform
 # Ordering needs HROBOT_ALLOW_SERVER_ORDER=true, destroying HROBOT_ALLOW_SERVER_CANCEL=true.
+resource "hrobot_ssh_key" "me" {
+  name       = "me"
+  public_key = file("~/.ssh/id_ed25519.pub")
+}
+
 resource "hrobot_server" "app" {
-  product_id = "AX42-1" # see data.hrobot_server_products
-  location   = "FSN1"
-  addons     = ["primary_ipv4"] # without it the server has no IPv4 address
-  name       = "app"
+  product_id      = "AX42-1" # see data.hrobot_server_products
+  location        = "FSN1"
+  addons          = ["primary_ipv4"] # without it the server has no IPv4 address
+  authorized_keys = [hrobot_ssh_key.me.fingerprint]
+  name            = "app"
 
   timeouts {
     create = "4h"
@@ -31,11 +37,12 @@ resource "hrobot_server" "app" {
 
 ### Required
 
+- `authorized_keys` (Set of String) Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for the system the server is delivered with; Robot orders no server without one. Used by the order: a change alone does nothing.
 - `product_id` (String) Product variant to order, e.g. `AX42-1` (see `hrobot_server_products`). Changing it replaces the server: it is cancelled and a new one is ordered.
 
 ### Optional
 
-- `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` the server has no IPv4 address.** Used for the order only: later changes are ignored.
+- `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` cancels the main IPv4 address and needs `HROBOT_ALLOW_IP_CANCEL=true`, any other change fails the plan.
 - `cancellation_date` (String) When destroy cancels the server: `now` (the default) or a date like `2026-12-31`, not before the earliest date Robot allows. Like any attribute it takes effect once applied.
 - `location` (String) Location to order in, e.g. `FSN1`; required for products offered at several locations. Changing it replaces the server.
 - `name` (String) Server name. Robot does not keep names unique. Set after delivery; left as Robot names the server when null.
@@ -78,7 +85,7 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-# The ID is the server number. product_id, location and addons are taken from the
-# configuration on the next apply, after checking them against the server.
+# The ID is the server number. product_id, location, addons and authorized_keys are taken
+# from the configuration on the next apply, after checking what can be checked against the server.
 terraform import hrobot_server.app 123456
 ```

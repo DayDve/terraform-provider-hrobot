@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -32,9 +34,13 @@ import (
 
 // Safety switches, see DESIGN.md.
 const (
-	envAllowOrder  = "HROBOT_ALLOW_SERVER_ORDER"
-	envAllowCancel = "HROBOT_ALLOW_SERVER_CANCEL"
+	envAllowOrder    = "HROBOT_ALLOW_SERVER_ORDER"
+	envAllowCancel   = "HROBOT_ALLOW_SERVER_CANCEL"
+	envAllowIPCancel = "HROBOT_ALLOW_IP_CANCEL"
 )
+
+// ipv4Addon orders the main IPv4 address, the only addon Robot lets go of after the order.
+const ipv4Addon = "primary_ipv4"
 
 // Delivery takes from minutes to days; an order still pending is kept in state.
 const defaultCreateTimeout = 2 * time.Hour
@@ -49,6 +55,7 @@ type serverResourceModel struct {
 	ProductID        types.String `tfsdk:"product_id"`
 	Location         types.String `tfsdk:"location"`
 	Addons           types.List   `tfsdk:"addons"`
+	AuthorizedKeys   types.Set    `tfsdk:"authorized_keys"`
 	Name             types.String `tfsdk:"name"`
 	CancellationDate types.String `tfsdk:"cancellation_date"`
 	ReserveLocation  types.Bool   `tfsdk:"reserve_location"`
@@ -87,7 +94,26 @@ func (m *serverResourceModel) setServer(ctx context.Context, s *client.Server) d
 	var diags, more diag.Diagnostics
 	m.IPs, diags = types.ListValueFrom(ctx, types.StringType, d.IPs)
 	m.Subnets, more = types.ListValueFrom(ctx, subnetType, d.Subnets)
-	return append(diags, more...)
+	diags.Append(more...)
+	if d.IPv4Address == nil && !m.Addons.IsNull() && !m.Addons.IsUnknown() { // cancelled outside Terraform
+		var addons []string
+		diags.Append(m.Addons.ElementsAs(ctx, &addons, false)...)
+		m.Addons, more = types.ListValueFrom(ctx, types.StringType, withoutIPv4(addons))
+		diags.Append(more...)
+	}
+	return diags
+}
+
+// withoutIPv4 returns the addons without the main IPv4 address.
+func withoutIPv4(addons []string) []string {
+	return slices.DeleteFunc(slices.Clone(addons), func(a string) bool { return a == ipv4Addon })
+}
+
+// hasIPv4Addon reports whether addons order the main IPv4 address.
+func hasIPv4Addon(ctx context.Context, addons types.List) (bool, diag.Diagnostics) {
+	var ids []string
+	diags := addons.ElementsAs(ctx, &ids, false)
+	return slices.Contains(ids, ipv4Addon), diags
 }
 
 // setPending clears the server attributes of an order that is not delivered yet.
@@ -156,11 +182,19 @@ func serverOrderAttributes() map[string]schema.Attribute {
 		"addons": schema.ListAttribute{
 			MarkdownDescription: "Addons to order with the server, e.g. `primary_ipv4`, each as often as the " +
 				"product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` " +
-				"the server has no IPv4 address.** Used for the order only: later changes are ignored.",
+				"the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` " +
+				"cancels the main IPv4 address and needs `" + envAllowIPCancel + "=true`, any other change fails the plan.",
 			ElementType: types.StringType,
 			Optional:    true,
 			Computed:    true,
 			Default:     listdefault.StaticValue(types.ListValueMust(types.StringType, []attr.Value{})),
+		},
+		"authorized_keys": schema.SetAttribute{
+			MarkdownDescription: "Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for the system the " +
+				"server is delivered with; Robot orders no server without one. Used by the order: a change alone does nothing.",
+			ElementType: types.StringType,
+			Required:    true,
+			Validators:  []validator.Set{setvalidator.SizeAtLeast(1)},
 		},
 		"name": schema.StringAttribute{
 			MarkdownDescription: serverDescriptions["name"] + " Set after delivery; left as Robot names the server when null.",
@@ -260,7 +294,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	case state == nil:
 		r.require(envAllowOrder, "Server ordering not allowed", "This plan orders a server, which costs money.", &resp.Diagnostics)
 	case state.ProductID.IsNull(): // imported: the order is taken from the configuration
-		checkImported(&plan, state, &resp.Diagnostics)
+		checkImported(ctx, &plan, state, &resp.Diagnostics)
 	default:
 		if !plan.ProductID.Equal(state.ProductID) {
 			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("product_id"))
@@ -271,8 +305,10 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		if len(resp.RequiresReplace) > 0 {
 			r.checkCancel(state, &resp.Diagnostics)
 			r.require(envAllowOrder, "Server ordering not allowed", "This plan replaces a server, which costs money.", &resp.Diagnostics)
+			break
 		}
-		plan.Addons = state.Addons // order-only
+		plan.AuthorizedKeys = state.AuthorizedKeys // used by the order only
+		r.planAddons(ctx, &plan, state, &resp.Diagnostics)
 	}
 	if state != nil && state.Cancelled.ValueBool() {
 		resp.Diagnostics.AddWarning("Server cancelled outside Terraform",
@@ -293,6 +329,33 @@ func (r *serverResource) checkCancel(state *serverResourceModel, diags *diag.Dia
 		fmt.Sprintf("This plan cancels server %d: it is wiped and returned to Hetzner.", state.ServerNumber.ValueInt64()), diags)
 }
 
+// planAddons allows the one change of addons Robot knows after the order: removing
+// primary_ipv4 cancels the main IPv4 address.
+func (r *serverResource) planAddons(ctx context.Context, plan, state *serverResourceModel, diags *diag.Diagnostics) {
+	if plan.Addons.IsUnknown() || plan.Addons.Equal(state.Addons) {
+		return
+	}
+	var planned, current []string
+	diags.Append(plan.Addons.ElementsAs(ctx, &planned, false)...)
+	diags.Append(state.Addons.ElementsAs(ctx, &current, false)...)
+	if diags.HasError() {
+		return
+	}
+	without := withoutIPv4(current)
+	switch {
+	case len(without) == len(current) || !slices.Equal(planned, without):
+		diags.AddAttributeError(path.Root("addons"), "Addons cannot be changed", "Robot takes addons with the order "+
+			"of a server only; after it, removing primary_ipv4 cancels the main IPv4 address. Order a new server for other addons.")
+	case state.pending():
+		diags.AddAttributeError(path.Root("addons"), "Server not delivered yet",
+			fmt.Sprintf("Order %s is still pending: its IPv4 address cannot be cancelled yet.", state.TransactionID.ValueString()))
+	default:
+		r.require(envAllowIPCancel, "IPv4 cancellation not allowed", fmt.Sprintf("This plan cancels the IPv4 address %s "+
+			"of server %d: the address is gone for good.", state.IPv4Address.ValueString(), state.ServerNumber.ValueInt64()), diags)
+		plan.IPv4Address, plan.IPs = types.StringUnknown(), types.ListUnknown(types.StringType)
+	}
+}
+
 func (r *serverResource) require(env, summary, detail string, diags *diag.Diagnostics) {
 	if ok, _ := strconv.ParseBool(r.getenv(env)); !ok {
 		diags.AddError(summary, fmt.Sprintf("%s Set %s=true to allow it.", detail, env))
@@ -304,7 +367,7 @@ var variantSuffix = regexp.MustCompile(`-\d+$`)
 
 // checkImported fails the plan when the configuration orders something else than the
 // imported server is.
-func checkImported(plan, state *serverResourceModel, diags *diag.Diagnostics) {
+func checkImported(ctx context.Context, plan, state *serverResourceModel, diags *diag.Diagnostics) {
 	product := state.Product.ValueString()
 	if id := plan.ProductID; !id.IsUnknown() {
 		base := variantSuffix.ReplaceAllString(id.ValueString(), "")
@@ -317,6 +380,15 @@ func checkImported(plan, state *serverResourceModel, diags *diag.Diagnostics) {
 		diags.AddAttributeError(path.Root("location"), "Location differs from the imported server",
 			fmt.Sprintf("Server %d is in %s, not in %s.", state.ServerNumber.ValueInt64(),
 				state.Datacenter.ValueString(), loc.ValueString()))
+	}
+	if plan.Addons.IsUnknown() {
+		return
+	}
+	listed, addonDiags := hasIPv4Addon(ctx, plan.Addons)
+	diags.Append(addonDiags...)
+	if has := !state.IPv4Address.IsNull(); listed != has {
+		diags.AddAttributeError(path.Root("addons"), "Addons differ from the imported server",
+			fmt.Sprintf("Server %d has an IPv4 address: %v; addons list %s: %v.", state.ServerNumber.ValueInt64(), has, ipv4Addon, listed))
 	}
 }
 
@@ -350,6 +422,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 	resp.Diagnostics.Append(diags...)
 	order := client.Order{ProductID: plan.ProductID.ValueString(), Location: plan.Location.ValueString()}
 	resp.Diagnostics.Append(plan.Addons.ElementsAs(ctx, &order.Addons, false)...)
+	resp.Diagnostics.Append(plan.AuthorizedKeys.ElementsAs(ctx, &order.AuthorizedKeys, false)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -461,6 +534,10 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 		return
 	}
+	r.cancelIPv4(ctx, &plan, &state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	if !plan.Name.IsUnknown() && !plan.Name.IsNull() && !plan.Name.Equal(state.Name) {
 		if _, err := r.client.RenameServer(ctx, int(state.ServerNumber.ValueInt64()), plan.Name.ValueString()); err != nil {
 			resp.Diagnostics.AddError("Failed to rename server", err.Error())
@@ -476,6 +553,20 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+}
+
+// cancelIPv4 cancels the main IPv4 address when the plan removes primary_ipv4 from addons.
+func (r *serverResource) cancelIPv4(ctx context.Context, plan, state *serverResourceModel, diags *diag.Diagnostics) {
+	had, more := hasIPv4Addon(ctx, state.Addons)
+	diags.Append(more...)
+	has, more := hasIPv4Addon(ctx, plan.Addons)
+	diags.Append(more...)
+	if diags.HasError() || !had || has {
+		return
+	}
+	if err := r.client.CancelIP(ctx, state.IPv4Address.ValueString()); err != nil {
+		diags.AddError("Failed to cancel the IPv4 address", err.Error())
+	}
 }
 
 // Delete cancels the server. ModifyPlan has already refused pending orders.

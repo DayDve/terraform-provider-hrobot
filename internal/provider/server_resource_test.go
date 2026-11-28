@@ -1,9 +1,11 @@
 package provider
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -39,6 +41,21 @@ removed {
 }
 `
 
+// serverConfig configures hrobot_server.app with body, ordered with a key of the account.
+func serverConfig(provider, body string) string {
+	return provider + `
+resource "hrobot_ssh_key" "order" {
+  name       = "order"
+  public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPD5TU1/lU9VE9aVGCmOOq2RMgODm/djEg5upjZ6nTL9"
+}
+
+resource "hrobot_server" "app" {
+  authorized_keys = [hrobot_ssh_key.order.fingerprint]
+  ` + body + `
+}
+`
+}
+
 func expectServer(attr string, value knownvalue.Check) statecheck.StateCheck {
 	return statecheck.ExpectKnownValue(serverAddr, tfjsonpath.New(attr), value)
 }
@@ -49,12 +66,8 @@ func expectAction(action plancheck.ResourceActionType) resource.ConfigPlanChecks
 
 func TestAccServerResource(t *testing.T) {
 	config := func(provider, body string) string {
-		return provider + `
-resource "hrobot_server" "app" {
-  product_id = "AX42-1"
-` + body + `
-}
-`
+		return serverConfig(provider, `product_id = "AX42-1"
+  `+body)
 	}
 	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
 		return resource.TestCase{Steps: []resource.TestStep{
@@ -80,10 +93,27 @@ resource "hrobot_server" "app" {
 				ConfigPlanChecks:  expectAction(plancheck.ResourceActionUpdate),
 				ConfigStateChecks: []statecheck.StateCheck{expectServer("name", knownvalue.StringExact("db"))},
 			},
-			{ // addons are order-only
+			{ // keys are used by the order only
+				Config: strings.Replace(config(provider, `location = "FSN1"
+  addons = ["primary_ipv4"]
+  name = "db"`), "[hrobot_ssh_key.order.fingerprint]", `["00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff"]`, 1),
+				PlanOnly: true,
+			},
+			{
 				Config: config(provider, `location = "FSN1"
   name = "db"`),
-				PlanOnly: true,
+				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
+				ConfigStateChecks: []statecheck.StateCheck{
+					expectServer("ipv4_address", knownvalue.Null()),
+					expectServer("ips", knownvalue.ListSizeExact(0)),
+					expectServer("addons", knownvalue.ListSizeExact(0)),
+				},
+			},
+			{
+				Config: config(provider, `location = "FSN1"
+  addons = ["primary_ipv4"]
+  name = "db"`),
+				ExpectError: regexp.MustCompile(`Addons cannot be changed`),
 			},
 			{
 				Config: config(provider, `location = "HEL1"
@@ -126,19 +156,54 @@ resource "hrobot_server" "app" {
 	}, ax42Product)
 }
 
+// TestAccServerIPv4CancelledOutside checks that state follows an IPv4 address cancelled in
+// the web interface, and that the configuration has to follow too.
+func TestAccServerIPv4CancelledOutside(t *testing.T) {
+	t.Parallel()
+	endpoint := fake.Start(t, ax42Product)
+	robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
+	config := func(addons string) string {
+		return serverConfig(fakeProvider(endpoint), `product_id = "AX42-1"
+  location = "FSN1"
+  `+addons)
+	}
+	cancelOutside := func() {
+		srv, err := robot.Server(t.Context(), 1000)
+		if err == nil && srv != nil && srv.IPv4 != nil {
+			err = robot.CancelIP(t.Context(), *srv.IPv4)
+		}
+		if err != nil || srv == nil {
+			t.Fatalf("cancelling the IPv4 address of %+v: %v", srv, err)
+		}
+	}
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{Config: config(`addons = ["primary_ipv4"]`)},
+		{
+			PreConfig:   cancelOutside,
+			Config:      config(`addons = ["primary_ipv4"]`),
+			ExpectError: regexp.MustCompile(`Addons cannot be changed`),
+		},
+		{ // nothing to do once the configuration follows
+			Config:           config(""),
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("addons", knownvalue.ListSizeExact(0)),
+				expectServer("ipv4_address", knownvalue.Null()),
+			},
+		},
+		{Config: fakeProvider(endpoint) + noServers},
+	}}, allowAll))
+}
+
 // pendingConfig orders a server and stops waiting for it at once.
 func pendingConfig(provider, name string) string {
-	return provider + `
-resource "hrobot_server" "app" {
-  product_id = "AX42-1"
+	return serverConfig(provider, `product_id = "AX42-1"
   location   = "FSN1"
-  ` + name + `
+  `+name+`
 
   timeouts {
     create = "1ns"
-  }
-}
-`
+  }`)
 }
 
 func TestAccServerPendingOrder(t *testing.T) {
@@ -190,20 +255,13 @@ func TestAccServerPendingOrderIsNotCancelled(t *testing.T) {
 	}, ax42Product, fake.WithDeliveryAfter(1000))
 }
 
-// importConfig imports server number as hrobot_server.app; an empty location is left out.
-func importConfig(provider string, number int, productID, location string) string {
-	if location != "" {
-		location = `location = "` + location + `"`
-	}
-	return provider + `
+// importConfig imports server number as hrobot_server.app of AX42-1 with body.
+func importConfig(provider string, number int, body string) string {
+	return serverConfig(provider, `product_id = "AX42-1"
+  `+body) + `
 import {
   to = hrobot_server.app
   id = "` + strconv.Itoa(number) + `"
-}
-
-resource "hrobot_server" "app" {
-  product_id = "` + productID + `"
-  ` + location + `
 }
 `
 }
@@ -211,25 +269,40 @@ resource "hrobot_server" "app" {
 var existingServers = fake.WithServers(
 	fake.Server{Number: 1, Name: "old", Product: "AX42", DC: "FSN1-DC14", Status: "ready", IPv6Net: "2001:db8:1::"},
 	fake.Server{Number: 2, Product: "AX42", DC: "FSN1-DC14", Status: "ready", IPv6Net: "2001:db8:2::", Cancelled: true},
+	fake.Server{Number: 3, Product: "AX42", DC: "FSN1-DC14", Status: "ready", IPv6Net: "2001:db8:3::",
+		IPv4: new("192.0.2.3"), IPs: []string{"192.0.2.3"}},
 )
 
 func TestAccServerImport(t *testing.T) {
 	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
 		return resource.TestCase{Steps: []resource.TestStep{
 			{
-				Config:      importConfig(provider, 1, "AX52-1", "FSN1"),
+				Config: serverConfig(provider, `product_id = "AX52-1"`) + `
+import {
+  to = hrobot_server.app
+  id = "1"
+}
+`,
 				ExpectError: regexp.MustCompile(`Server 1 is a AX42, not a AX52-1`),
 			},
 			{
-				Config:      importConfig(provider, 1, "AX42-1", "HEL1"),
+				Config:      importConfig(provider, 1, `location = "HEL1"`),
 				ExpectError: regexp.MustCompile(`Server 1 is in FSN1-DC14, not in HEL1`),
 			},
 			{
-				Config:      importConfig(provider, 2, "AX42-1", "FSN1"),
+				Config:      importConfig(provider, 1, `addons = ["primary_ipv4"]`),
+				ExpectError: regexp.MustCompile(`Server 1 has an IPv4 address: false`),
+			},
+			{
+				Config:      importConfig(provider, 3, ""),
+				ExpectError: regexp.MustCompile(`Server 3 has an IPv4 address: true`),
+			},
+			{
+				Config:      importConfig(provider, 2, `location = "FSN1"`),
 				ExpectError: regexp.MustCompile(`Server 2 is cancelled`),
 			},
 			{
-				Config:           importConfig(provider, 1, "AX42-1", "FSN1"),
+				Config:           importConfig(provider, 1, `location = "FSN1"`),
 				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate), // records the order attributes
 				ConfigStateChecks: []statecheck.StateCheck{
 					expectServer("product_id", knownvalue.StringExact("AX42-1")),
@@ -238,15 +311,15 @@ func TestAccServerImport(t *testing.T) {
 				},
 			},
 			{ // the location the server is in is no move
-				Config:           importConfig(provider, 1, "AX42-1", ""),
+				Config:           importConfig(provider, 1, ""),
 				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
 			},
 			{
-				Config:           importConfig(provider, 1, "AX42-1", "FSN1"),
+				Config:           importConfig(provider, 1, `location = "FSN1"`),
 				ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
 			},
 			{
-				Config:            importConfig(provider, 1, "AX42-1", "HEL1"),
+				Config:            importConfig(provider, 1, `location = "HEL1"`),
 				ConfigPlanChecks:  expectAction(plancheck.ResourceActionDestroyBeforeCreate),
 				ConfigStateChecks: []statecheck.StateCheck{expectServer("server_number", knownvalue.Int64Exact(1000))},
 			},
@@ -260,19 +333,19 @@ func TestAccServerSafetySwitches(t *testing.T) {
 			ProtoV6ProviderFactories: testProviders(func(string) string { return "" }),
 			Steps: []resource.TestStep{
 				{
-					Config: provider + `
-resource "hrobot_server" "new" {
-  product_id = "AX42-1"
-  location   = "FSN1"
-}
-`,
+					Config:      serverConfig(provider, `product_id = "AX42-1"`),
 					ExpectError: regexp.MustCompile(envAllowOrder + `=true`),
 				},
 				{
-					Config: importConfig(provider, 1, "AX42-1", "FSN1"),
+					Config: importConfig(provider, 3, `addons = ["primary_ipv4"]`),
 				},
 				{
-					Config:      importConfig(provider, 1, "AX42-1", "HEL1"),
+					Config:      importConfig(provider, 3, ""),
+					ExpectError: regexp.MustCompile(envAllowIPCancel + `=true`),
+				},
+				{
+					Config: importConfig(provider, 3, `location = "HEL1"
+  addons = ["primary_ipv4"]`),
 					ExpectError: regexp.MustCompile(`(?s)` + envAllowCancel + `=true.*` + envAllowOrder + `=true`),
 				},
 				{
@@ -320,7 +393,17 @@ func TestAccServerTestOrder(t *testing.T) {
 			t.Fatal("no product is offered at any location")
 		}
 		p := products[i]
-		order := client.Order{ProductID: p.ID, Location: p.Locations[0], Test: true}
+		key, _ := testPublicKey(t, "")
+		k, err := c.CreateSSHKey(t.Context(), testName(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := c.DeleteSSHKey(context.WithoutCancel(t.Context()), k.Fingerprint); err != nil {
+				t.Error(err)
+			}
+		})
+		order := client.Order{ProductID: p.ID, Location: p.Locations[0], AuthorizedKeys: []string{k.Fingerprint}, Test: true}
 		for _, a := range p.Addons {
 			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
 		}

@@ -106,18 +106,23 @@ func orderableProducts(t *testing.T, c *client.Client) []client.Product {
 // a prepared account, such as existing servers. Ordering and cancelling servers is allowed.
 func testAccFake(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase, opts ...fake.Option) {
 	t.Parallel()
-	resource.UnitTest(t, withProvider(newCase(t, fmt.Sprintf(`
+	resource.UnitTest(t, withProvider(newCase(t, fakeProvider(fake.Start(t, opts...))), allowAll))
+}
+
+// fakeProvider is the provider block for the fake at endpoint.
+func fakeProvider(endpoint string) string {
+	return fmt.Sprintf(`
 provider "hrobot" {
   endpoint = %q
   username = %q
   password = %q
 }
-`, fake.Start(t, opts...), fake.Username, fake.Password)), allowAll))
+`, endpoint, fake.Username, fake.Password)
 }
 
 // allowAll is the environment with the safety switches on.
 func allowAll(key string) string {
-	if key == envAllowOrder || key == envAllowCancel {
+	if key == envAllowOrder || key == envAllowCancel || key == envAllowIPCancel {
 		return "true"
 	}
 	return os.Getenv(key)
