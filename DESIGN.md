@@ -408,6 +408,9 @@ interface are not seen.
 - After import `dist` and `boot` are null: Terraform did nothing yet. The first value set is a
   change like any other (a `dist` reinstalls, a `boot` resets), under the same switches;
   `authorized_keys` is taken from the configuration.
+- A change cannot be ignored where the state has no value to keep instead — `dist` or `boot`
+  after import, `dist` after an order without one: Terraform accepts no plan that drops a
+  configured value for a null. Without its switch such a change fails the plan.
 - A new `dist` together with `boot = "rescue"` fails at plan time: an installation boots its OS.
 - An action is done when Robot reports the job taken (`active` is `false` again on
   `/boot/{n}/linux` or `/boot/{n}/rescue`): the server has booted it. An installation then goes
