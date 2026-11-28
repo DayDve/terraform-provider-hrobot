@@ -117,6 +117,125 @@ paths:
         default:
           description: 404 IP_NOT_FOUND, 409 CONFLICT (the IP cannot be cancelled), ...
           $ref: "#/components/responses/Error"
+  /boot/{server-number}/linux:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    get:
+      summary: Get the Linux installation armed for the next boot, or the images offered
+      responses:
+        "200":
+          $ref: "#/components/responses/Linux"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Arm a Linux installation for the next boot
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [dist, lang]
+              properties:
+                dist:
+                  type: string
+                lang:
+                  type: string
+                authorized_key:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Linux"
+        default:
+          description: 400 INVALID_INPUT (e.g. an unknown dist or key), 404 BOOT_NOT_AVAILABLE, ...
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Disarm the Linux installation
+      responses:
+        "200":
+          $ref: "#/components/responses/Linux"
+        default:
+          $ref: "#/components/responses/Error"
+  /boot/{server-number}/rescue:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    get:
+      summary: Get the rescue system armed for the next boot, or the systems offered
+      responses:
+        "200":
+          $ref: "#/components/responses/Rescue"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Arm the rescue system for the next boot
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [os]
+              properties:
+                os:
+                  description: linux.
+                  type: string
+                authorized_key:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Rescue"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Disarm the rescue system
+      responses:
+        "200":
+          $ref: "#/components/responses/Rescue"
+        default:
+          $ref: "#/components/responses/Error"
+  /reset/{server-number}:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    get:
+      summary: Get the reset types of a server
+      description: 50 resets per hour.
+      responses:
+        "200":
+          description: The reset types.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetEnvelope"
+        default:
+          description: 404 RESET_NOT_AVAILABLE, ...
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Reset a server
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  description: sw, hw, man, power or power_long.
+                  type: string
+      responses:
+        "200":
+          description: The reset done.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetEnvelope"
+        default:
+          description: 409 RESET_MANUAL_ACTIVE, 404 RESET_NOT_AVAILABLE, ...
+          $ref: "#/components/responses/Error"
   /order/server/product:
     get:
       summary: List standard products for ordering
@@ -149,8 +268,8 @@ paths:
     post:
       summary: Order a server
       description: >-
-        20 orders per day. A key or a password is required; password, dist, lang and comment
-        are not sent yet. A comment would send the order to manual processing.
+        20 orders per day. A key or a password is required; password and comment are not sent.
+        A comment would send the order to manual processing.
       requestBody:
         required: true
         content:
@@ -170,6 +289,11 @@ paths:
                   type: array
                   items:
                     type: string
+                dist:
+                  description: Image to install; without it the server is delivered in the rescue system.
+                  type: string
+                lang:
+                  type: string
                 authorized_key:
                   description: >-
                     Fingerprints of keys stored in Robot; missing or unknown keys are a 400
@@ -301,6 +425,18 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/CancellationEnvelope"
+    Linux:
+      description: A Linux installation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LinuxEnvelope"
+    Rescue:
+      description: A rescue system.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RescueEnvelope"
     Key:
       description: The key.
       content:
@@ -528,6 +664,84 @@ components:
               type: boolean
             cancellation_date:
               type: [string, "null"]
+    LinuxEnvelope:
+      type: object
+      required: [linux]
+      properties:
+        linux:
+          description: Armed, it names the image; disarmed, it lists the images offered.
+          type: object
+          required: [server_number, dist, lang, active, password, authorized_key, host_key]
+          properties:
+            server_number:
+              type: integer
+            dist:
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
+            lang:
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
+            active:
+              type: boolean
+            password:
+              description: Null when keys are given.
+              type: [string, "null"]
+            authorized_key:
+              type: array
+            host_key:
+              type: array
+    RescueEnvelope:
+      type: object
+      required: [rescue]
+      properties:
+        rescue:
+          description: Armed, it names the system; disarmed, it lists the systems offered. Also sent, undocumented, boot_time.
+          type: object
+          required: [server_number, os, active, password, authorized_key, host_key]
+          properties:
+            server_number:
+              type: integer
+            os:
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
+            active:
+              type: boolean
+            password:
+              description: Null when keys are given.
+              type: [string, "null"]
+            authorized_key:
+              type: array
+            host_key:
+              type: array
+    ResetEnvelope:
+      type: object
+      required: [reset]
+      properties:
+        reset:
+          type: object
+          required: [server_number, type]
+          properties:
+            server_number:
+              type: integer
+            type:
+              description: The types offered, or the one done.
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
+            operating_status:
+              description: running, or "not supported" on servers without power control.
+              type: string
     KeyEnvelope:
       type: object
       required: [key]
