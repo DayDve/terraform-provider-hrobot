@@ -86,6 +86,37 @@ paths:
             409 CONFLICT (already cancelled), 409 SERVER_CANCELLATION_RESERVE_LOCATION_FALSE_ONLY,
             404 SERVER_NOT_FOUND, ...
           $ref: "#/components/responses/Error"
+  /ip/{ip}/cancellation:
+    parameters:
+      - name: ip
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Cancel an IP address
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cancellation_date]
+              properties:
+                cancellation_date:
+                  description: now, or a date like 2014-04-15.
+                  type: string
+                  pattern: "^(now|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+      responses:
+        "200":
+          description: The cancellation state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPCancellationEnvelope"
+        default:
+          description: 404 IP_NOT_FOUND, 409 CONFLICT (the IP cannot be cancelled), ...
+          $ref: "#/components/responses/Error"
   /order/server/product:
     get:
       summary: List standard products for ordering
@@ -118,8 +149,8 @@ paths:
     post:
       summary: Order a server
       description: >-
-        20 orders per day. Keys, password, dist, lang and comment are not sent yet; a comment
-        would send the order to manual processing.
+        20 orders per day. A key or a password is required; password, dist, lang and comment
+        are not sent yet. A comment would send the order to manual processing.
       requestBody:
         required: true
         content:
@@ -137,6 +168,14 @@ paths:
                 addon:
                   description: Without primary_ipv4 the server has no IPv4 address.
                   type: array
+                  items:
+                    type: string
+                authorized_key:
+                  description: >-
+                    Fingerprints of keys stored in Robot; missing or unknown keys are a 400
+                    INVALID_INPUT.
+                  type: array
+                  minItems: 1
                   items:
                     type: string
                 test:
@@ -467,6 +506,27 @@ components:
               type: boolean
             cancellation_date:
               description: Set once cancelled.
+              type: [string, "null"]
+    IPCancellationEnvelope:
+      type: object
+      required: [cancellation]
+      properties:
+        cancellation:
+          description: >-
+            The docs show cancellation-date and a string server_number; Robot sends
+            cancellation_date and an integer.
+          type: object
+          required: [ip, server_number, earliest_cancellation_date, cancelled, cancellation_date]
+          properties:
+            ip:
+              type: string
+            server_number:
+              type: integer
+            earliest_cancellation_date:
+              type: string
+            cancelled:
+              type: boolean
+            cancellation_date:
               type: [string, "null"]
     KeyEnvelope:
       type: object
