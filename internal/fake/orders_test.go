@@ -10,14 +10,18 @@ import (
 var ax42 = WithProducts(Product{
 	ID: "AX42-1", Name: "Dedicated Server AX42-1", Locations: []string{"FSN1", "HEL1"},
 	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
+}, Product{
+	ID: "Dell PowerEdge R470 DX154-1", Name: "Dell PowerEdge R470 DX154-1", Locations: []string{"NBG1"},
+	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Min: 2, Max: 2}},
 })
 
 func TestOrderDeliversAServer(t *testing.T) {
 	c := newClient(t, ax42, WithServers(Server{Number: 1}))
 	ctx := t.Context()
 
-	if _, err := c.OrderServer(ctx, client.Order{ProductID: "AX42-1", Location: "HEL1", Test: true}); err != nil {
-		t.Fatalf("test order: %v", err)
+	if tx, err := c.OrderServer(ctx, client.Order{ProductID: "AX42-1", Location: "HEL1", Test: true}); err != nil ||
+		tx.Status != client.TransactionCancelled {
+		t.Fatalf("test order = %+v, %v; want it cancelled", tx, err)
 	}
 	tx, err := c.OrderServer(ctx, client.Order{ProductID: "AX42-1", Location: "HEL1", Addons: []string{"primary_ipv4"}})
 	if err != nil || tx.Status != client.TransactionInProcess || tx.ServerNumber != nil {
@@ -43,10 +47,16 @@ func TestOrderChecksTheCatalog(t *testing.T) {
 		{ProductID: "AX42-1"}, // offered at two locations
 		{ProductID: "AX42-1", Location: "NBG1"},
 		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv6"}},
+		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv4", "primary_ipv4"}},
+		{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4"}}, // needs it twice
 	} {
 		if _, err := c.OrderServer(t.Context(), o); !client.IsAPIError(err) {
 			t.Errorf("OrderServer(%+v) error = %v, want INVALID_INPUT", o, err)
 		}
+	}
+	twice := client.Order{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4", "primary_ipv4"}}
+	if _, err := c.OrderServer(t.Context(), twice); err != nil {
+		t.Errorf("OrderServer(%+v) = %v", twice, err)
 	}
 }
 

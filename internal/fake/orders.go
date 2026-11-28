@@ -60,11 +60,9 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addons := orEmpty(r.PostForm["addon[]"])
-	for _, a := range addons {
-		if !slices.ContainsFunc(p.Addons, func(x Addon) bool { return x.ID == a }) {
-			writeInvalid(w, "addon")
-			return
-		}
+	if !validAddons(p.Addons, addons) {
+		writeInvalid(w, "addon")
+		return
 	}
 
 	now := time.Now()
@@ -79,10 +77,31 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 		},
 		Addons: addons,
 	}
-	if r.PostFormValue("test") != "true" {
+	if r.PostFormValue("test") == "true" {
+		t.Status = "cancelled" // as Robot answers a test order
+	} else {
 		s.orders = append(s.orders, t)
 	}
 	api.WriteJSON(w, http.StatusCreated, envelope("transaction", t))
+}
+
+// validAddons reports whether the ordered addons are offered with the product, each as
+// often as the product needs it: some take an addon twice.
+func validAddons(offered []Addon, ordered []string) bool {
+	for _, a := range offered {
+		n := 0
+		for _, id := range ordered {
+			if id == a.ID {
+				n++
+			}
+		}
+		if n < a.Min || n > a.Max {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(ordered, func(id string) bool {
+		return !slices.ContainsFunc(offered, func(a Addon) bool { return a.ID == id })
+	})
 }
 
 // getOrder answers with an order, delivering the server on the configured read.
