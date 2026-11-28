@@ -58,12 +58,16 @@ func TestAccServerProductsDataSource(t *testing.T) {
 
 // The real catalog changes: only check that it is read and matches the spec.
 func TestAccServerProductsDataSourceReads(t *testing.T) {
-	testAccReadOnly(t, func(_ *testing.T, provider string) resource.TestCase {
-		return resource.TestCase{Steps: []resource.TestStep{{
-			Config: provider + serverProductsConfig,
-			ConfigStateChecks: []statecheck.StateCheck{
-				statecheck.ExpectKnownValue("data.hrobot_server_products.all", tfjsonpath.New("products"), knownvalue.NotNull()),
-			},
-		}}}
+	t.Run("robot", func(t *testing.T) {
+		skipUnlessRobot(t, false)
+		skipUnlessOrdering(t, robotClient(t))
+		testAccRobot(t, func(_ *testing.T, provider string) resource.TestCase {
+			return resource.TestCase{Steps: []resource.TestStep{{
+				Config: provider + serverProductsConfig,
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue("data.hrobot_server_products.all", tfjsonpath.New("products"), knownvalue.NotNull()),
+				},
+			}}}
+		})
 	})
 }

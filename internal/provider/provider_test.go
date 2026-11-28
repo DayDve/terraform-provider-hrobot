@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,14 +51,19 @@ func testAccBoth(t *testing.T, newCase func(t *testing.T, provider string) resou
 	})
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, writes)
-		t.Parallel()
-		// Credentials come from the environment, the provider block only routes through the proxy.
-		resource.Test(t, withProvider(newCase(t, fmt.Sprintf(`
+		testAccRobot(t, newCase)
+	})
+}
+
+// testAccRobot runs the acceptance test against the real API through the validating proxy.
+func testAccRobot(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase) {
+	t.Parallel()
+	// Credentials come from the environment, the provider block only routes through the proxy.
+	resource.Test(t, withProvider(newCase(t, fmt.Sprintf(`
 provider "hrobot" {
   endpoint = %q
 }
 `, startProxy(t, robotEndpoint(t)))), os.Getenv))
-	})
 }
 
 // skipUnlessRobot skips a test of the real API unless TF_ACC is set, and a test that
@@ -69,6 +75,25 @@ func skipUnlessRobot(t *testing.T, writes bool) {
 		t.Skip("set TF_ACC=1 to run against the real Robot API")
 	case writes && os.Getenv(envReadOnly) != "":
 		t.Skip("the test writes, and " + envReadOnly + " is set")
+	}
+}
+
+// robotClient returns a client of the real API behind the validating proxy.
+func robotClient(t *testing.T) *client.Client {
+	t.Helper()
+	cfg, _ := resolveConfig(providerModel{}, os.Getenv) // checked by robotEndpoint
+	cfg.Endpoint = startProxy(t, robotEndpoint(t))
+	return client.New(cfg)
+}
+
+// skipUnlessOrdering skips a test of the real API when the account has ordering disabled, as
+// production accounts usually do: Robot then answers 401 on the order endpoints.
+func skipUnlessOrdering(t *testing.T, c *client.Client) {
+	t.Helper()
+	_, err := c.Products(t.Context())
+	var apiErr *client.Error
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
+		t.Skip(err)
 	}
 }
 

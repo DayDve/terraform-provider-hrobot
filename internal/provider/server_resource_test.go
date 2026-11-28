@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -288,20 +287,13 @@ resource "hrobot_server" "new" {
 	}, ax42Product, existingServers)
 }
 
-// robotClient returns a client of the real API behind the validating proxy.
-func robotClient(t *testing.T) *client.Client {
-	t.Helper()
-	cfg, _ := resolveConfig(providerModel{}, os.Getenv) // checked by robotEndpoint
-	cfg.Endpoint = startProxy(t, robotEndpoint(t))
-	return client.New(cfg)
-}
-
 // TestAccServerOrderReads checks the answers the resource relies on against the spec:
 // the orders, and the cancellation state of the first server of the account.
 func TestAccServerOrderReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
 		c := robotClient(t)
+		skipUnlessOrdering(t, c)
 		if _, err := c.ServerTransactions(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -315,9 +307,9 @@ func TestAccServerOrderReads(t *testing.T) {
 	})
 }
 
-// TestAccServerTestOrder sends a test order to the real API, which checks it without placing
-// it; the proxy checks the request and the answer against the spec. Terraform cannot run
-// it: no server is ever delivered.
+// TestAccServerTestOrder sends a test order of every addon to the real API, which checks it
+// without placing it; the proxy checks the request and the answer against the spec.
+// Terraform cannot run it: no server is ever delivered.
 func TestAccServerTestOrder(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, true)
@@ -332,10 +324,13 @@ func TestAccServerTestOrder(t *testing.T) {
 			t.Fatal("no product is offered at any location")
 		}
 		p := products[i]
-		order := client.Order{ProductID: p.ID, Location: p.Locations[0], Addons: []string{"primary_ipv4"}, Test: true}
+		order := client.Order{ProductID: p.ID, Location: p.Locations[0], Test: true}
+		for _, a := range p.Addons {
+			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, max(a.Min, 1))...)
+		}
 		tx, err := c.OrderServer(t.Context(), order)
 		if err != nil || tx.Product.ID != p.ID {
-			t.Fatalf("test order of %s in %s = %+v, %v", p.ID, p.Locations[0], tx, err)
+			t.Fatalf("test order %+v = %+v, %v", order, tx, err)
 		}
 	})
 }
