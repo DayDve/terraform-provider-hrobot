@@ -44,6 +44,8 @@ type Order struct {
 	Addons []string
 	// AuthorizedKeys are fingerprints of keys stored in Robot; Robot requires one.
 	AuthorizedKeys []string
+	// Dist is the image to install; without one the server is delivered in the rescue system.
+	Dist string
 	// Test validates the order without placing it.
 	Test bool
 }
@@ -58,6 +60,10 @@ func (o *Order) form() url.Values {
 	}
 	for _, k := range o.AuthorizedKeys {
 		form.Add("authorized_key[]", k)
+	}
+	if o.Dist != "" {
+		form.Set("dist", o.Dist)
+		form.Set("lang", lang)
 	}
 	if o.Test {
 		form.Set("test", "true")
