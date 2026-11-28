@@ -35,7 +35,7 @@ resource "hrobot_server" "app" {
 
 ### Optional
 
-- `addons` (Set of String) Addons to order with the server, e.g. `primary_ipv4`. **Without `primary_ipv4` the server has no IPv4 address.** Used for the order only: later changes are ignored.
+- `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` the server has no IPv4 address.** Used for the order only: later changes are ignored.
 - `cancellation_date` (String) When destroy cancels the server: `now` (the default) or a date like `2026-12-31`, not before the earliest date Robot allows. Like any attribute it takes effect once applied.
 - `location` (String) Location to order in, e.g. `FSN1`; required for products offered at several locations. Changing it replaces the server.
 - `name` (String) Server name. Robot does not keep names unique. Set after delivery; left as Robot names the server when null.

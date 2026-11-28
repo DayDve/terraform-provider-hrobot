@@ -19,9 +19,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -48,7 +48,7 @@ var (
 type serverResourceModel struct {
 	ProductID        types.String `tfsdk:"product_id"`
 	Location         types.String `tfsdk:"location"`
-	Addons           types.Set    `tfsdk:"addons"`
+	Addons           types.List   `tfsdk:"addons"`
 	Name             types.String `tfsdk:"name"`
 	CancellationDate types.String `tfsdk:"cancellation_date"`
 	ReserveLocation  types.Bool   `tfsdk:"reserve_location"`
@@ -153,13 +153,14 @@ func serverOrderAttributes() map[string]schema.Attribute {
 				"locations. Changing it replaces the server.",
 			Optional: true,
 		},
-		"addons": schema.SetAttribute{
-			MarkdownDescription: "Addons to order with the server, e.g. `primary_ipv4`. **Without `primary_ipv4` " +
+		"addons": schema.ListAttribute{
+			MarkdownDescription: "Addons to order with the server, e.g. `primary_ipv4`, each as often as the " +
+				"product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` " +
 				"the server has no IPv4 address.** Used for the order only: later changes are ignored.",
 			ElementType: types.StringType,
 			Optional:    true,
 			Computed:    true,
-			Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})),
+			Default:     listdefault.StaticValue(types.ListValueMust(types.StringType, []attr.Value{})),
 		},
 		"name": schema.StringAttribute{
 			MarkdownDescription: serverDescriptions["name"] + " Set after delivery; left as Robot names the server when null.",
