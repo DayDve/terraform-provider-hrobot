@@ -9,7 +9,7 @@ import (
 
 var ax42 = WithProducts(Product{
 	ID: "AX42-1", Name: "Dedicated Server AX42-1", Locations: []string{"FSN1", "HEL1"},
-	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}},
+	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Max: 1}}, Dists: []string{"Rescue system", "Debian 13 base"},
 }, Product{
 	ID: "Dell PowerEdge R470 DX154-1", Name: "Dell PowerEdge R470 DX154-1", Locations: []string{"NBG1"},
 	Addons: []Addon{{ID: "primary_ipv4", Name: "Primary IPv4", Min: 2, Max: 2}},
@@ -73,6 +73,7 @@ func TestOrderChecksTheCatalogAndKeys(t *testing.T) {
 		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv6"}, AuthorizedKeys: keys},
 		{ProductID: "AX42-1", Location: "FSN1", Addons: []string{"primary_ipv4", "primary_ipv4"}, AuthorizedKeys: keys},
 		{ProductID: "Dell PowerEdge R470 DX154-1", Addons: []string{"primary_ipv4"}, AuthorizedKeys: keys}, // needs it twice
+		{ProductID: "AX42-1", Location: "FSN1", AuthorizedKeys: keys, Dist: "Windows"},
 		{ProductID: "AX42-1", Location: "FSN1"},
 		{ProductID: "AX42-1", Location: "FSN1", AuthorizedKeys: []string{"00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff"}},
 	} {

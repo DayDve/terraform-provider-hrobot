@@ -26,8 +26,12 @@ type Server struct {
 	PaidUntil string   `json:"paid_until"`
 	IPs       []string `json:"ip"`
 	Subnets   []Subnet `json:"subnet"`
+	// ResetTypes the server offers; sw, hw and man when nil.
+	ResetTypes []string `json:"-"`
 
 	cancellationDate *string
+	linux            *string // the image armed for the next boot
+	rescue           bool    // whether the rescue system is armed for the next boot
 }
 
 // Subnet is a subnet routed to a server.
@@ -76,9 +80,23 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	}
 	mux.HandleFunc("GET /server", s.listServers)
 	mux.HandleFunc("POST /server/{number}", s.rename)
-	mux.HandleFunc("GET /server/{number}/cancellation", s.cancellation)
+	mux.HandleFunc("GET /server/{number}/cancellation", s.serve(writeCancellation))
 	mux.HandleFunc("POST /server/{number}/cancellation", s.cancel)
 	mux.HandleFunc("POST /ip/{ip}/cancellation", s.cancelIP)
+	mux.HandleFunc("GET /boot/{number}/linux", s.serve(writeLinux))
+	mux.HandleFunc("POST /boot/{number}/linux", s.armLinux)
+	mux.HandleFunc("DELETE /boot/{number}/linux", s.serve(func(w http.ResponseWriter, srv *Server) {
+		srv.linux = nil
+		writeLinux(w, srv)
+	}))
+	mux.HandleFunc("GET /boot/{number}/rescue", s.serve(writeRescue))
+	mux.HandleFunc("POST /boot/{number}/rescue", s.armRescue)
+	mux.HandleFunc("DELETE /boot/{number}/rescue", s.serve(func(w http.ResponseWriter, srv *Server) {
+		srv.rescue = false
+		writeRescue(w, srv)
+	}))
+	mux.HandleFunc("GET /reset/{number}", s.serve(writeResetTypes))
+	mux.HandleFunc("POST /reset/{number}", s.reset)
 	mux.HandleFunc("GET /order/server/product", s.listProducts)
 	mux.HandleFunc("GET /order/server/transaction", s.listOrders)
 	mux.HandleFunc("POST /order/server/transaction", s.order)
@@ -115,14 +133,6 @@ const cancelNow = "now"
 // earliestCancellation is today: the fake has no minimum contract periods.
 func earliestCancellation() string {
 	return time.Now().Format(time.DateOnly)
-}
-
-func (s *servers) cancellation(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if srv := s.find(w, r); srv != nil {
-		writeCancellation(w, srv)
-	}
 }
 
 func writeCancellation(w http.ResponseWriter, srv *Server) {

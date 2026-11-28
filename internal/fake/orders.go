@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -55,25 +56,17 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 	if location == "" && len(p.Locations) == 1 {
 		location = p.Locations[0]
 	}
-	if !slices.Contains(p.Locations, location) {
-		writeInvalid(w, "location")
+	if field := s.invalidOrder(&p, r, location); field != "" {
+		writeInvalid(w, field)
 		return
 	}
-	addons := orEmpty(r.PostForm["addon[]"])
-	if !validAddons(p.Addons, addons) {
-		writeInvalid(w, "addon")
-		return
-	}
-	switch keys := r.PostForm["authorized_key[]"]; { // the fake takes no password
-	case len(keys) == 0:
+	if len(r.PostForm["authorized_key[]"]) == 0 { // the fake takes no password
 		writeMissing(w, "authorized_key")
-		return
-	case !s.keys.haveAll(keys):
-		writeInvalid(w, "authorized_key")
 		return
 	}
 
 	now := time.Now()
+	dist := cmp.Or(r.PostFormValue("dist"), "Rescue system")
 	t := &transaction{
 		ID:            fmt.Sprintf("B%s-%d", now.Format("20060102"), len(s.orders)+1),
 		Date:          now.Format(time.RFC3339),
@@ -81,9 +74,9 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 		AuthorizedKey: []any{},
 		HostKey:       []any{},
 		Product: transactionProduct{
-			ID: p.ID, Name: p.Name, Description: p.Description, Traffic: p.Traffic, Location: location,
+			ID: p.ID, Name: p.Name, Description: p.Description, Traffic: p.Traffic, Location: location, Dist: &dist, Lang: new("en"),
 		},
-		Addons: addons,
+		Addons: orEmpty(r.PostForm["addon[]"]),
 	}
 	if r.PostFormValue("test") == "true" {
 		t.Status = "cancelled" // as Robot answers a test order
@@ -91,6 +84,22 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 		s.orders = append(s.orders, t)
 	}
 	api.WriteJSON(w, http.StatusCreated, envelope("transaction", t))
+}
+
+// invalidOrder returns the first parameter of an order that the product does not offer.
+func (s *servers) invalidOrder(p *Product, r *http.Request, location string) string {
+	dist := r.PostFormValue("dist")
+	switch {
+	case !slices.Contains(p.Locations, location):
+		return "location"
+	case !validAddons(p.Addons, r.PostForm["addon[]"]):
+		return "addon"
+	case dist != "" && !slices.Contains(p.Dists, dist):
+		return "dist"
+	case !s.keys.haveAll(r.PostForm["authorized_key[]"]):
+		return "authorized_key"
+	}
+	return ""
 }
 
 // validAddons reports whether the ordered addons are offered with the product, each as
