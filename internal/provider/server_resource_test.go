@@ -493,8 +493,7 @@ func TestAccServerSafetySwitches(t *testing.T) {
 	}, ax42Product, existingServers)
 }
 
-// TestAccServerOrderReads checks the answers the resource relies on against the spec:
-// the orders, and the cancellation state of the first server of the account.
+// TestAccServerOrderReads checks the orders of the account against the spec.
 func TestAccServerOrderReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
@@ -503,17 +502,36 @@ func TestAccServerOrderReads(t *testing.T) {
 		if _, err := c.ServerTransactions(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+	})
+}
+
+// TestAccServerReads checks the answers the resource relies on against the spec: the
+// cancellation state, reset types and boot jobs of the first server of the account.
+func TestAccServerReads(t *testing.T) {
+	t.Run("robot", func(t *testing.T) {
+		skipUnlessRobot(t, false)
+		c := robotClient(t)
 		servers, err := c.Servers(t.Context())
 		if err != nil || len(servers) == 0 {
-			t.Skipf("no server to read the cancellation of (%v)", err)
+			t.Skipf("no server to read (%v)", err)
 		}
-		if _, err := c.ServerCancellation(t.Context(), servers[0].Number); err != nil {
+		n := servers[0].Number
+		_, err = c.ServerCancellation(t.Context(), n)
+		if err == nil {
+			_, err = c.ResetTypes(t.Context(), n)
+		}
+		for _, job := range []string{client.BootLinux, client.BootRescue} {
+			if err == nil {
+				_, err = c.BootArmed(t.Context(), n, job)
+			}
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	})
 }
 
-// TestAccServerTestOrder sends a test order of every addon to the real API, which checks it
+// TestAccServerTestOrder sends a test order of every addon and an image to the real API, which checks it
 // without placing it and answers it as cancelled; the proxy checks the request and the answer against the spec.
 // Terraform cannot run it: no server is ever delivered.
 func TestAccServerTestOrder(t *testing.T) {
@@ -537,6 +555,9 @@ func TestAccServerTestOrder(t *testing.T) {
 			}
 		})
 		order := client.Order{ProductID: p.ID, Location: p.Locations[0], AuthorizedKeys: []string{k.Fingerprint}, Test: true}
+		if i := slices.IndexFunc(p.Dists, func(d string) bool { return d != rescueSystem }); i >= 0 {
+			order.Dist = p.Dists[i]
+		}
 		for _, a := range p.Addons {
 			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
 		}
