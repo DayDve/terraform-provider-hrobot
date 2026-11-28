@@ -86,15 +86,20 @@ func robotClient(t *testing.T) *client.Client {
 	return client.New(cfg)
 }
 
-// skipUnlessOrdering skips a test of the real API when the account has ordering disabled, as
-// production accounts usually do: Robot then answers 401 on the order endpoints.
-func skipUnlessOrdering(t *testing.T, c *client.Client) {
+// orderableProducts returns the catalog of the real API, skipping the test when the account
+// has ordering disabled, as production accounts usually do: Robot then answers 401 on the
+// order endpoints.
+func orderableProducts(t *testing.T, c *client.Client) []client.Product {
 	t.Helper()
-	_, err := c.Products(t.Context())
+	products, err := c.Products(t.Context())
 	var apiErr *client.Error
-	if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
+	switch {
+	case errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized:
 		t.Skip(err)
+	case err != nil:
+		t.Fatal(err)
 	}
+	return products
 }
 
 // testAccFake runs the acceptance test against a fake only: for scenarios that need

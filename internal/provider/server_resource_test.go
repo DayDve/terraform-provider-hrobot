@@ -293,7 +293,7 @@ func TestAccServerOrderReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
 		c := robotClient(t)
-		skipUnlessOrdering(t, c)
+		orderableProducts(t, c)
 		if _, err := c.ServerTransactions(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -308,17 +308,13 @@ func TestAccServerOrderReads(t *testing.T) {
 }
 
 // TestAccServerTestOrder sends a test order of every addon to the real API, which checks it
-// without placing it; the proxy checks the request and the answer against the spec.
+// without placing it and answers it as cancelled; the proxy checks the request and the answer against the spec.
 // Terraform cannot run it: no server is ever delivered.
 func TestAccServerTestOrder(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, true)
 		c := robotClient(t)
-
-		products, err := c.Products(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		products := orderableProducts(t, c)
 		i := slices.IndexFunc(products, func(p client.Product) bool { return len(p.Locations) > 0 })
 		if i < 0 {
 			t.Fatal("no product is offered at any location")
@@ -326,10 +322,10 @@ func TestAccServerTestOrder(t *testing.T) {
 		p := products[i]
 		order := client.Order{ProductID: p.ID, Location: p.Locations[0], Test: true}
 		for _, a := range p.Addons {
-			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, max(a.Min, 1))...)
+			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
 		}
 		tx, err := c.OrderServer(t.Context(), order)
-		if err != nil || tx.Product.ID != p.ID {
+		if err != nil || tx.Product.ID != p.ID || tx.Status != client.TransactionCancelled {
 			t.Fatalf("test order %+v = %+v, %v", order, tx, err)
 		}
 	})

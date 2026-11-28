@@ -60,7 +60,7 @@ func TestAccServerProductsDataSource(t *testing.T) {
 func TestAccServerProductsDataSourceReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
-		skipUnlessOrdering(t, robotClient(t))
+		orderableProducts(t, robotClient(t))
 		testAccRobot(t, func(_ *testing.T, provider string) resource.TestCase {
 			return resource.TestCase{Steps: []resource.TestStep{{
 				Config: provider + serverProductsConfig,
