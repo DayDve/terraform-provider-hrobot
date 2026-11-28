@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -11,6 +12,9 @@ import (
 )
 
 const defaultPollInterval = 30 * time.Second
+
+// rescueSystem is the image of an order without one: the server is delivered in the rescue system.
+const rescueSystem = "Rescue system"
 
 // Transaction states.
 const (
@@ -33,6 +37,8 @@ type Transaction struct {
 type TransactionProduct struct {
 	ID       string  `json:"id"`
 	Location *string `json:"location"`
+	// Dist is the image ordered, "Rescue system" without one.
+	Dist *string `json:"dist"`
 }
 
 // Order describes a server to order.
@@ -75,7 +81,8 @@ func (o *Order) form() url.Values {
 func (o *Order) matches(t *Transaction) bool {
 	return t.Product.ID == o.ProductID &&
 		(o.Location == "" || t.Product.Location != nil && *t.Product.Location == o.Location) &&
-		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons)))
+		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons))) &&
+		(t.Product.Dist == nil || *t.Product.Dist == cmp.Or(o.Dist, rescueSystem))
 }
 
 // OrderServer orders a server and returns the accepted order. Orders are sent one at a

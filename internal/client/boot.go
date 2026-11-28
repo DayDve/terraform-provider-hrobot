@@ -70,6 +70,7 @@ func (c *Client) ResetTypes(ctx context.Context, number int) ([]string, error) {
 
 // Reset resets a server; Robot allows 50 resets per hour.
 func (c *Client) Reset(ctx context.Context, number int, typ string) error {
+	defer c.serverCache.drop() // the status changes, e.g. while an image is installed
 	return exec(ctx, c, http.MethodPost, resetPath(number), url.Values{"type": {typ}})
 }
 
