@@ -211,7 +211,7 @@ OS installation; they differ only in how the server is ordered.
 |---|---|---|
 | Order | `POST /order/server/transaction` | `POST /order/server_market/transaction` |
 | `product_id` | product variant, e.g. `AX42-1` (see `hrobot_server_products`) | Server AuctionID (integer), copied from the auction page |
-| Order parameters | `product_id`, `location`, `addons`, `authorized_keys`, `dist` | `product_id`, `addons`, `authorized_keys`, `dist` |
+| Order parameters | `product_id`, `location`, `addons`, `authorized_keys`, `dist` | `product_id`, `addons`, `authorized_keys` |
 | Billing | — | hourly with a monthly cap |
 
 ### Reading servers
@@ -252,9 +252,9 @@ nothing in a configuration decides on them.
   `Dell PowerEdge™ R470 DX154-1`. A server reports the product name instead (`AX42` in
   `GET /server`), so `product_id` cannot be recovered on import.
 - Auction lots are given by their ID, copied from the auction page; there is no auction data
-  source and no automatic selection. The catalog lists only the rescue system for every lot, so
-  lots are delivered in it, yet the order takes a `dist` to preinstall; a test order checks that
-  Robot accepts one.
+  source and no automatic selection. The catalog lists only the rescue system for every lot, and
+  an order with a `dist` is refused (`INVALID_INPUT`, invalid `dist`; checked with a test order on
+  2026-12-02): lots are delivered in the rescue system, and an image is installed afterwards.
 - The auction catalog of the API (`GET /order/server_market/product`) matches the public page
   <https://www.hetzner.com/sb/> (its feed `live_data_sb.json`): same lot IDs, same net prices
   (checked 2026-11-27 on a test account, 69 lots). The Robot web interface shows fewer lots at
