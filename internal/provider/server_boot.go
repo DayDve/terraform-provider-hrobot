@@ -66,7 +66,7 @@ func setOutstanding(ctx context.Context, private privateState, on bool, diags *d
 
 // delivered returns the server as Terraform left it while its installation is outstanding:
 // without an image, in the rescue system Robot delivered it in.
-func delivered(m *serverResourceModel) *serverResourceModel {
+func delivered(m *managedServer) *managedServer {
 	d := *m
 	d.Dist, d.Boot, d.HostKeyFingerprints = types.StringNull(), types.StringValue(bootRescue), types.MapNull(types.StringType)
 	return &d
@@ -117,7 +117,7 @@ func serverBootAttributes() map[string]schema.Attribute {
 }
 
 // planOrderBoot plans what an order installs and the boot it ends in.
-func planOrderBoot(plan, config *serverResourceModel, diags *diag.Diagnostics) {
+func planOrderBoot(plan, config *managedServer, diags *diag.Diagnostics) {
 	if config.Dist.IsNull() {
 		plan.Dist = types.StringNull()
 	}
@@ -140,7 +140,7 @@ func planOrderBoot(plan, config *serverResourceModel, diags *diag.Diagnostics) {
 }
 
 // installs reports whether the plan installs dist.
-func installs(plan, state *serverResourceModel) bool {
+func installs(plan, state *managedServer) bool {
 	return !plan.Dist.IsNull() &&
 		(!plan.Dist.Equal(state.Dist) || plan.InstallCount.ValueInt64() > state.InstallCount.ValueInt64())
 }
@@ -149,7 +149,7 @@ func installs(plan, state *serverResourceModel) bool {
 // configuration they keep their state; changed, they plan an action when its switch
 // allows it, and are ignored with a warning otherwise. An outstanding installation is
 // planned without a switch: it completes the order.
-func (r *serverResource) planBoot(ctx context.Context, plan, config, state *serverResourceModel, outstanding bool, diags *diag.Diagnostics) {
+func (r *serverResource) planBoot(ctx context.Context, plan, config, state *managedServer, outstanding bool, diags *diag.Diagnostics) {
 	reinstall := envAllowReinstall
 	if outstanding && !state.pending() {
 		state, reinstall = delivered(state), ""
@@ -198,7 +198,7 @@ func (r *serverResource) planBoot(ctx context.Context, plan, config, state *serv
 
 // planAction plans an installation or a reset of the server, or ignores it with a warning
 // unless env allows it (an empty env needs no switch) or the server is still on order.
-func (r *serverResource) planAction(ctx context.Context, plan, config, state *serverResourceModel, env, action string, diags *diag.Diagnostics) {
+func (r *serverResource) planAction(ctx context.Context, plan, config, state *managedServer, env, action string, diags *diag.Diagnostics) {
 	ignore := func(summary, detail string) {
 		if !config.Dist.IsNull() && state.Dist.IsNull() || !config.Boot.IsNull() && state.Boot.IsNull() {
 			diags.AddError(summary, detail+" The state has no dist or boot to keep instead (after import, or a dist "+
@@ -233,7 +233,7 @@ func (r *serverResource) planAction(ctx context.Context, plan, config, state *se
 
 // applyBoot performs the installation or the reset planned for the server. An installation
 // records the host key fingerprints of the new system.
-func (r *serverResource) applyBoot(ctx context.Context, plan, state *serverResourceModel, timeout time.Duration) diag.Diagnostics {
+func (r *serverResource) applyBoot(ctx context.Context, plan, state *managedServer, timeout time.Duration) diag.Diagnostics {
 	var keys []string
 	diags := plan.AuthorizedKeys.ElementsAs(ctx, &keys, false)
 	number := int(state.ServerNumber.ValueInt64())
@@ -296,7 +296,7 @@ func (r *serverResource) hostKeyFingerprints(ctx context.Context, number int, di
 // installOrdered installs the image of the order on the delivered server, within the
 // create timeout of ctx. It reports whether the image is installed; a failure only warns,
 // since the server is bought: the next apply installs it.
-func (r *serverResource) installOrdered(ctx context.Context, plan *serverResourceModel, diags *diag.Diagnostics) bool {
+func (r *serverResource) installOrdered(ctx context.Context, plan *managedServer, diags *diag.Diagnostics) bool {
 	if plan.Dist.IsNull() || plan.pending() {
 		plan.HostKeyFingerprints = types.MapNull(types.StringType)
 		return plan.Dist.IsNull()
@@ -317,7 +317,7 @@ func (r *serverResource) installOrdered(ctx context.Context, plan *serverResourc
 // readInstallation takes in an installation Robot did since Terraform's last one: outside
 // Terraform, or, while one is outstanding, the one that completes the order. It reports
 // whether there was one.
-func (r *serverResource) readInstallation(ctx context.Context, m *serverResourceModel, outstanding bool, diags *diag.Diagnostics) bool {
+func (r *serverResource) readInstallation(ctx context.Context, m *managedServer, outstanding bool, diags *diag.Diagnostics) bool {
 	if m.pending() || m.Dist.IsNull() {
 		return false
 	}

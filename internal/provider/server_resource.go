@@ -51,9 +51,9 @@ var (
 	_ resource.ResourceWithImportState = (*serverResource)(nil)
 )
 
-type serverResourceModel struct {
-	ProductID           types.String `tfsdk:"product_id"`
-	Location            types.String `tfsdk:"location"`
+// managedServer is what both server resources share: everything but the product and the
+// location of their orders.
+type managedServer struct {
 	Addons              types.List   `tfsdk:"addons"`
 	AuthorizedKeys      types.Set    `tfsdk:"authorized_keys"`
 	Dist                types.String `tfsdk:"dist"`
@@ -78,14 +78,34 @@ type serverResourceModel struct {
 	Timeouts timeouts.Value `tfsdk:"timeouts"`
 }
 
+func (m *managedServer) base() *managedServer {
+	return m
+}
+
+// serverOrder is the model of a server resource: the server, and how it is ordered.
+type serverOrder interface {
+	base() *managedServer
+	// order returns the order of the server, without its kind, addons and keys.
+	order() client.Order
+	// imported reports whether the order is unknown: the server was imported.
+	imported() bool
+	// planCreate checks the order before it is placed.
+	planCreate(ctx context.Context, c *client.Client, diags *diag.Diagnostics)
+	// planImported checks the order the configuration gives an imported server.
+	planImported(ctx context.Context, state serverOrder, diags *diag.Diagnostics)
+	// planChange plans a change of the order of an ordered server and reports whether it
+	// replaces the server.
+	planChange(state serverOrder, resp *resource.ModifyPlanResponse) bool
+}
+
 var subnetType = types.ObjectType{AttrTypes: map[string]attr.Type{"ip": types.StringType, "mask": types.StringType}}
 
 // pending reports whether the server is ordered and not delivered yet.
-func (m *serverResourceModel) pending() bool {
+func (m *managedServer) pending() bool {
 	return m.ServerNumber.IsNull() || m.ServerNumber.IsUnknown()
 }
 
-func (m *serverResourceModel) setServer(ctx context.Context, s *client.Server) diag.Diagnostics {
+func (m *managedServer) setServer(ctx context.Context, s *client.Server) diag.Diagnostics {
 	d := serverFromAPI(s)
 	m.ServerNumber = types.Int64Value(d.ServerNumber)
 	m.Name = types.StringValue(d.Name)
@@ -121,7 +141,7 @@ func hasIPv4Addon(ctx context.Context, addons types.List) (bool, diag.Diagnostic
 }
 
 // setPending clears the server attributes of an order that is not delivered yet.
-func (m *serverResourceModel) setPending(status string) {
+func (m *managedServer) setPending(status string) {
 	m.ServerNumber = types.Int64Null()
 	m.Product, m.Datacenter = types.StringNull(), types.StringNull()
 	m.IPv4Address, m.IPv6Network = types.StringNull(), types.StringNull()
@@ -133,25 +153,32 @@ func (m *serverResourceModel) setPending(status string) {
 	}
 }
 
+// serverResource is a server resource; its kind tells how the server is ordered.
 type serverResource struct {
 	resourceData
+	serverKind
 }
 
-// NewServerResource returns the hrobot_server resource.
-func NewServerResource() resource.Resource {
-	return &serverResource{}
+// serverKind is what tells the server resources apart.
+type serverKind struct {
+	typeName    string // after the provider's
+	description string // of what is ordered
+	orderKind   client.OrderKind
+	attributes  func() map[string]schema.Attribute // of the order
+	newModel    func() serverOrder
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
-	resp.TypeName = req.ProviderTypeName + "_server"
+	resp.TypeName = req.ProviderTypeName + r.typeName
 }
 
 func (r *serverResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
-	attributes := serverOrderAttributes()
+	attributes := r.attributes()
+	maps.Copy(attributes, serverOrderAttributes())
 	maps.Copy(attributes, serverBootAttributes())
 	maps.Copy(attributes, serverStateAttributes())
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A dedicated server ordered from the standard products. Ordering costs money and needs " +
+		MarkdownDescription: r.description + " Ordering costs money and needs " +
 			"`" + envAllowOrder + "=true` in the environment, destroying cancels the server and needs `" + envAllowCancel +
 			"=true`; without them the plan fails. Installing and resetting need `" + envAllowReinstall + "=true` and `" +
 			envAllowReset + "=true`; without them changes of `dist`, `boot` and `install_count` are ignored with a " +
@@ -176,23 +203,12 @@ var (
 	keepList   = []planmodifier.List{listplanmodifier.UseStateForUnknown()}
 )
 
-// serverOrderAttributes describe the order and the cancellation of a server.
+// serverOrderAttributes describe what both kinds of orders take, and the cancellation.
 func serverOrderAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
-		"product_id": schema.StringAttribute{
-			MarkdownDescription: "Product variant to order, e.g. `AX42-1` (see `hrobot_server_products`). " +
-				"Changing it replaces the server: it is cancelled and a new one is ordered.",
-			Required:   true,
-			Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
-		},
-		"location": schema.StringAttribute{
-			MarkdownDescription: "Location to order in, e.g. `FSN1`; required for products offered at several " +
-				"locations. Changing it replaces the server.",
-			Optional: true,
-		},
 		"addons": schema.ListAttribute{
 			MarkdownDescription: "Addons to order with the server, e.g. `primary_ipv4`, each as often as the " +
-				"product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` " +
+				"product needs it (`min` and `max` of its `orderable_addons`). **Without `primary_ipv4` " +
 				"the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` " +
 				"cancels the main IPv4 address and needs `" + envAllowIPCancel + "=true`, any other change fails the plan.",
 			ElementType: types.StringType,
@@ -284,80 +300,85 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	if r.client == nil { // the provider is not configured yet
 		return
 	}
-	var state *serverResourceModel
+	var state serverOrder
 	if !req.State.Raw.IsNull() {
-		state = new(serverResourceModel)
+		state = r.newModel()
 		resp.Diagnostics.Append(req.State.Get(ctx, state)...)
 	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	if req.Plan.Raw.IsNull() {
-		r.checkCancel(state, &resp.Diagnostics)
+		r.checkCancel(state.base(), &resp.Diagnostics)
 		return
 	}
-	var plan, config serverResourceModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	plan, config := r.newModel(), r.newModel()
+	resp.Diagnostics.Append(req.Plan.Get(ctx, plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, config)...)
 	outstanding := installationOutstanding(ctx, req.Private, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
+	p := plan.base()
 	switch {
 	case state == nil:
 		r.require(envAllowOrder, "Server ordering not allowed", "This plan orders a server, which costs money.", &resp.Diagnostics)
-		r.checkOrderDist(ctx, &plan, &resp.Diagnostics)
-		planOrderBoot(&plan, &config, &resp.Diagnostics)
-	case state.ProductID.IsNull(): // imported: the order is taken from the configuration
-		checkImported(ctx, &plan, state, &resp.Diagnostics)
-		r.planBoot(ctx, &plan, &config, state, false, &resp.Diagnostics)
+		plan.planCreate(ctx, r.client, &resp.Diagnostics)
+		planOrderBoot(p, config.base(), &resp.Diagnostics)
+	case state.imported(): // the order is taken from the configuration
+		plan.planImported(ctx, state, &resp.Diagnostics)
+		r.planBoot(ctx, p, config.base(), state.base(), false, &resp.Diagnostics)
+	case plan.planChange(state, resp):
+		r.checkCancel(state.base(), &resp.Diagnostics)
+		r.require(envAllowOrder, "Server ordering not allowed", "This plan replaces a server, which costs money.", &resp.Diagnostics)
 	default:
-		if !plan.ProductID.Equal(state.ProductID) {
-			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("product_id"))
-		}
-		if locationChanged(&plan, state) {
-			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("location"))
-		}
-		if len(resp.RequiresReplace) > 0 {
-			r.checkCancel(state, &resp.Diagnostics)
-			r.require(envAllowOrder, "Server ordering not allowed", "This plan replaces a server, which costs money.", &resp.Diagnostics)
-			break
-		}
-		plan.AuthorizedKeys = state.AuthorizedKeys // used by actions only
-		r.planAddons(ctx, &plan, state, &resp.Diagnostics)
-		r.planBoot(ctx, &plan, &config, state, outstanding, &resp.Diagnostics)
+		p.AuthorizedKeys = state.base().AuthorizedKeys // used by actions only
+		r.planAddons(ctx, p, state.base(), &resp.Diagnostics)
+		r.planBoot(ctx, p, config.base(), state.base(), outstanding, &resp.Diagnostics)
 	}
-	if state != nil && state.Cancelled.ValueBool() {
+	if state != nil && state.base().Cancelled.ValueBool() {
 		resp.Diagnostics.AddWarning("Server cancelled outside Terraform",
-			fmt.Sprintf("Server %d is cancelled in Robot. It leaves the state once Robot no longer lists it.", state.ServerNumber.ValueInt64()))
+			fmt.Sprintf("Server %d is cancelled in Robot. It leaves the state once Robot no longer lists it.", state.base().ServerNumber.ValueInt64()))
 	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, plan)...)
 }
 
-// checkOrderDist fails the plan of an order whose product offers no such image: Robot would
-// refuse it only once the server is bought. A product missing from the catalog is left to
-// Robot, which refuses the order.
-func (r *serverResource) checkOrderDist(ctx context.Context, plan *serverResourceModel, diags *diag.Diagnostics) {
-	if plan.Dist.IsNull() || plan.Dist.IsUnknown() || plan.ProductID.IsUnknown() {
-		return
-	}
-	products, err := r.client.Products(ctx)
+// products reads the standard products, for the images they offer.
+func products(ctx context.Context, c *client.Client, diags *diag.Diagnostics) []client.Product {
+	products, err := c.Products(ctx)
 	if err != nil {
 		diags.AddError("Failed to read the products", err.Error())
+	}
+	return products
+}
+
+// checkDist fails the plan of an order with an image that is not offered: Robot would
+// refuse it only once the server is bought.
+func checkDist(dist types.String, offered []string, by string, diags *diag.Diagnostics) {
+	if slices.Contains(offered, dist.ValueString()) {
 		return
 	}
-	i := slices.IndexFunc(products, func(p client.Product) bool { return p.ID == plan.ProductID.ValueString() })
-	if i < 0 || slices.Contains(products[i].Dists, plan.Dist.ValueString()) {
+	images := slices.DeleteFunc(slices.Clone(offered), func(d string) bool { return d == rescueSystem })
+	diags.AddAttributeError(path.Root("dist"), "Image not offered", fmt.Sprintf("%s: %s.", by, strings.Join(images, ", ")))
+}
+
+// checkImportedAddons fails the plan when addons say otherwise than the imported server
+// about its IPv4 address.
+func checkImportedAddons(ctx context.Context, plan, state *managedServer, diags *diag.Diagnostics) {
+	if plan.Addons.IsUnknown() {
 		return
 	}
-	images := slices.DeleteFunc(slices.Clone(products[i].Dists), func(d string) bool { return d == rescueSystem })
-	diags.AddAttributeError(path.Root("dist"), "Image not offered", fmt.Sprintf("%s offers: %s.",
-		plan.ProductID.ValueString(), strings.Join(images, ", ")))
+	listed, addonDiags := hasIPv4Addon(ctx, plan.Addons)
+	diags.Append(addonDiags...)
+	if has := !state.IPv4Address.IsNull(); listed != has {
+		diags.AddAttributeError(path.Root("addons"), "Addons differ from the imported server",
+			fmt.Sprintf("Server %d has an IPv4 address: %v; addons list %s: %v.", state.ServerNumber.ValueInt64(), has, ipv4Addon, listed))
+	}
 }
 
 // checkCancel fails a plan that cancels the server unless that is possible and allowed.
-func (r *serverResource) checkCancel(state *serverResourceModel, diags *diag.Diagnostics) {
+func (r *serverResource) checkCancel(state *managedServer, diags *diag.Diagnostics) {
 	if state.pending() {
 		diags.AddError("Server not delivered yet",
 			fmt.Sprintf("Order %s is still pending, and Robot cannot cancel an order. Wait for the delivery, or stop "+
@@ -370,7 +391,7 @@ func (r *serverResource) checkCancel(state *serverResourceModel, diags *diag.Dia
 
 // planAddons allows the one change of addons Robot knows after the order: removing
 // primary_ipv4 cancels the main IPv4 address.
-func (r *serverResource) planAddons(ctx context.Context, plan, state *serverResourceModel, diags *diag.Diagnostics) {
+func (r *serverResource) planAddons(ctx context.Context, plan, state *managedServer, diags *diag.Diagnostics) {
 	if plan.Addons.IsUnknown() || plan.Addons.Equal(state.Addons) {
 		return
 	}
@@ -407,65 +428,17 @@ func (r *serverResource) allowed(env string) bool {
 	return ok
 }
 
-// variantSuffix is what a product ID adds to the product name a server reports: AX42-1 is an AX42.
-var variantSuffix = regexp.MustCompile(`-\d+$`)
-
-// checkImported fails the plan when the configuration orders something else than the
-// imported server is.
-func checkImported(ctx context.Context, plan, state *serverResourceModel, diags *diag.Diagnostics) {
-	product := state.Product.ValueString()
-	if id := plan.ProductID; !id.IsUnknown() {
-		base := variantSuffix.ReplaceAllString(id.ValueString(), "")
-		if base != product && !strings.HasSuffix(base, " "+product) {
-			diags.AddAttributeError(path.Root("product_id"), "Product differs from the imported server",
-				fmt.Sprintf("Server %d is a %s, not a %s.", state.ServerNumber.ValueInt64(), product, id.ValueString()))
-		}
-	}
-	if loc := plan.Location; !loc.IsUnknown() && !loc.IsNull() && !inDatacenter(loc, state.Datacenter) {
-		diags.AddAttributeError(path.Root("location"), "Location differs from the imported server",
-			fmt.Sprintf("Server %d is in %s, not in %s.", state.ServerNumber.ValueInt64(),
-				state.Datacenter.ValueString(), loc.ValueString()))
-	}
-	if plan.Addons.IsUnknown() {
-		return
-	}
-	listed, addonDiags := hasIPv4Addon(ctx, plan.Addons)
-	diags.Append(addonDiags...)
-	if has := !state.IPv4Address.IsNull(); listed != has {
-		diags.AddAttributeError(path.Root("addons"), "Addons differ from the imported server",
-			fmt.Sprintf("Server %d has an IPv4 address: %v; addons list %s: %v.", state.ServerNumber.ValueInt64(), has, ipv4Addon, listed))
-	}
-}
-
-// locationChanged reports whether the planned location moves the server. Setting the
-// location the server is in, e.g. after ordering a product offered at one location
-// only, or removing it does not.
-func locationChanged(plan, state *serverResourceModel) bool {
-	loc := plan.Location
-	switch {
-	case loc.IsNull(), loc.Equal(state.Location):
-		return false
-	case loc.IsUnknown(), state.Datacenter.IsNull(): // pending or unknown: it may differ
-		return true
-	default:
-		return !inDatacenter(loc, state.Datacenter)
-	}
-}
-
-// inDatacenter reports whether a data center such as FSN1-DC14 is at location FSN1.
-func inDatacenter(location, datacenter types.String) bool {
-	return strings.HasPrefix(datacenter.ValueString(), location.ValueString()+"-")
-}
-
 // Create orders the server and waits for the delivery. Once the order is accepted the
 // resource exists: failures after that are warnings, so that the next apply does not
 // replace the server, i.e. order a second one.
 func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var plan serverResourceModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	model := r.newModel()
+	resp.Diagnostics.Append(req.Plan.Get(ctx, model)...)
+	plan := model.base()
 	timeout, diags := plan.Timeouts.Create(ctx, defaultCreateTimeout)
 	resp.Diagnostics.Append(diags...)
-	order := client.Order{ProductID: plan.ProductID.ValueString(), Location: plan.Location.ValueString()}
+	order := model.order()
+	order.Kind = r.orderKind
 	resp.Diagnostics.Append(plan.Addons.ElementsAs(ctx, &order.Addons, false)...)
 	resp.Diagnostics.Append(plan.AuthorizedKeys.ElementsAs(ctx, &order.AuthorizedKeys, false)...)
 	if resp.Diagnostics.HasError() {
@@ -483,7 +456,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	tx, err = r.client.WaitServerOrder(waitCtx, client.StandardOrder, tx.ID)
+	tx, err = r.client.WaitServerOrder(waitCtx, r.orderKind, tx.ID)
 	switch {
 	case err != nil:
 		resp.Diagnostics.AddWarning("Server not delivered yet", fmt.Sprintf("Order %s is accepted, but the server "+
@@ -493,16 +466,16 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 		resp.Diagnostics.AddError("Order cancelled", fmt.Sprintf("Hetzner cancelled order %s.", tx.ID))
 		return
 	default:
-		r.deliver(ctx, &plan, *tx.ServerNumber, desiredName, &resp.Diagnostics)
+		r.deliver(ctx, plan, *tx.ServerNumber, desiredName, &resp.Diagnostics)
 	}
-	installed := r.installOrdered(waitCtx, &plan, &resp.Diagnostics)
+	installed := r.installOrdered(waitCtx, plan, &resp.Diagnostics)
 	setOutstanding(ctx, resp.Private, !installed, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 }
 
 // deliver reads the delivered server and gives it the configured name. The name is kept
 // in state even if renaming fails: the next plan sees Robot's name and renames again.
-func (r *serverResource) deliver(ctx context.Context, plan *serverResourceModel, number int, name types.String, diags *diag.Diagnostics) {
+func (r *serverResource) deliver(ctx context.Context, plan *managedServer, number int, name types.String, diags *diag.Diagnostics) {
 	plan.ServerNumber = types.Int64Value(int64(number))
 	found, readDiags := r.refresh(ctx, plan)
 	if readDiags.HasError() || !found {
@@ -524,9 +497,9 @@ func (r *serverResource) deliver(ctx context.Context, plan *serverResourceModel,
 
 // refresh reads the order while it is pending, then the server. It reports false when
 // the order was cancelled or the server is gone.
-func (r *serverResource) refresh(ctx context.Context, m *serverResourceModel) (found bool, diags diag.Diagnostics) {
+func (r *serverResource) refresh(ctx context.Context, m *managedServer) (found bool, diags diag.Diagnostics) {
 	if m.pending() {
-		tx, err := r.client.ServerTransaction(ctx, client.StandardOrder, m.TransactionID.ValueString())
+		tx, err := r.client.ServerTransaction(ctx, r.orderKind, m.TransactionID.ValueString())
 		switch {
 		case err != nil:
 			diags.AddError("Failed to read server order", err.Error())
@@ -551,21 +524,22 @@ func (r *serverResource) refresh(ctx context.Context, m *serverResourceModel) (f
 }
 
 func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
-	var state serverResourceModel
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	model := r.newModel()
+	resp.Diagnostics.Append(req.State.Get(ctx, model)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	found, diags := r.refresh(ctx, &state)
+	state := model.base()
+	found, diags := r.refresh(ctx, state)
 	resp.Diagnostics.Append(diags...)
 	outstanding := installationOutstanding(ctx, req.Private, &resp.Diagnostics)
-	if found && !resp.Diagnostics.HasError() && r.readInstallation(ctx, &state, outstanding, &resp.Diagnostics) {
+	if found && !resp.Diagnostics.HasError() && r.readInstallation(ctx, state, outstanding, &resp.Diagnostics) {
 		setOutstanding(ctx, resp.Private, false, &resp.Diagnostics)
 	}
 	switch {
 	case resp.Diagnostics.HasError():
 	case found:
-		resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+		resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 	default:
 		resp.State.RemoveResource(ctx)
 	}
@@ -574,18 +548,19 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 // Update renames the server; the other changes only update the state. A pending order
 // keeps the new name until the server is delivered and read.
 func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan, state serverResourceModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	model, stateModel := r.newModel(), r.newModel()
+	resp.Diagnostics.Append(req.Plan.Get(ctx, model)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, stateModel)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	plan, state := model.base(), stateModel.base()
 	if state.pending() { // a delivery is taken in by the next read, never in the middle of an apply
 		plan.setPending(state.Status.ValueString())
-		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+		resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 		return
 	}
-	r.cancelIPv4(ctx, &plan, &state, &resp.Diagnostics)
+	r.cancelIPv4(ctx, plan, state, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -597,18 +572,18 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 	timeout, diags := plan.Timeouts.Update(ctx, defaultUpdateTimeout)
 	resp.Diagnostics.Append(diags...)
-	done := &state
+	done := state
 	if installationOutstanding(ctx, req.Private, &resp.Diagnostics) {
-		done = delivered(&state)
+		done = delivered(state)
 	}
-	bootDiags := r.applyBoot(ctx, &plan, done, timeout)
+	bootDiags := r.applyBoot(ctx, plan, done, timeout)
 	if bootDiags.HasError() { // the state keeps what was done last, so the next apply repeats the action
 		plan.Dist, plan.Boot, plan.InstallCount = state.Dist, state.Boot, state.InstallCount
 		plan.AuthorizedKeys, plan.HostKeyFingerprints = state.AuthorizedKeys, state.HostKeyFingerprints
 	} else {
 		setOutstanding(ctx, resp.Private, false, &resp.Diagnostics)
 	}
-	found, diags := r.refresh(ctx, &plan)
+	found, diags := r.refresh(ctx, plan)
 	resp.Diagnostics.Append(diags...)
 	if !found {
 		resp.Diagnostics.AddError("Server is gone", "Robot no longer lists the server or its order.")
@@ -617,12 +592,12 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		resp.Diagnostics.Append(bootDiags...)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 	resp.Diagnostics.Append(bootDiags...)
 }
 
 // cancelIPv4 cancels the main IPv4 address when the plan removes primary_ipv4 from addons.
-func (r *serverResource) cancelIPv4(ctx context.Context, plan, state *serverResourceModel, diags *diag.Diagnostics) {
+func (r *serverResource) cancelIPv4(ctx context.Context, plan, state *managedServer, diags *diag.Diagnostics) {
 	had, more := hasIPv4Addon(ctx, state.Addons)
 	diags.Append(more...)
 	has, more := hasIPv4Addon(ctx, plan.Addons)
@@ -637,11 +612,12 @@ func (r *serverResource) cancelIPv4(ctx context.Context, plan, state *serverReso
 
 // Delete cancels the server. ModifyPlan has already refused pending orders.
 func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	var state serverResourceModel
-	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	model := r.newModel()
+	resp.Diagnostics.Append(req.State.Get(ctx, model)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	state := model.base()
 	number := int(state.ServerNumber.ValueInt64())
 	c, err := r.client.ServerCancellation(ctx, number)
 	switch {
