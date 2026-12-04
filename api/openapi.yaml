@@ -514,6 +514,123 @@ paths:
         default:
           description: 404 NOT_FOUND, 500 KEY_DELETE_FAILED, ...
           $ref: "#/components/responses/Error"
+  /vswitch:
+    get:
+      summary: List vSwitches
+      description: 500 requests per hour.
+      responses:
+        "200":
+          description: All vSwitches, without their servers; none is an empty array.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VSwitchSummary"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create a vSwitch
+      description: 100 requests per hour. Answered with 200, not 201 as documented.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name, vlan]
+              properties:
+                name:
+                  type: string
+                vlan:
+                  $ref: "#/components/schemas/VLAN"
+      responses:
+        "200":
+          $ref: "#/components/responses/VSwitch"
+        default:
+          description: 400 INVALID_INPUT, 409 VSWITCH_LIMIT_REACHED, ...
+          $ref: "#/components/responses/Error"
+  /vswitch/{vswitch-id}:
+    parameters:
+      - $ref: "#/components/parameters/VSwitchID"
+    get:
+      summary: Get a vSwitch
+      responses:
+        "200":
+          $ref: "#/components/responses/VSwitch"
+        default:
+          description: 404 NOT_FOUND, also once cancelled now.
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Change the name or the VLAN of a vSwitch
+      description: >-
+        Either may be sent alone. Every write locks the vSwitch for about 15 seconds:
+        the next one is a 409 VSWITCH_IN_PROCESS.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name:
+                  type: string
+                vlan:
+                  $ref: "#/components/schemas/VLAN"
+      responses:
+        "201":
+          description: Changed; the body is empty.
+        default:
+          description: 404 NOT_FOUND, 409 VSWITCH_IN_PROCESS, 409 VSWITCH_VLAN_NOT_UNIQUE, ...
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Cancel a vSwitch
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [cancellation_date]
+              properties:
+                cancellation_date:
+                  description: now, which deletes the vSwitch at once, or a date like 2026-12-31.
+                  type: string
+                  pattern: "^(now|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+      responses:
+        "200":
+          description: Cancelled; the body is empty.
+        default:
+          description: 404 NOT_FOUND, 409 CONFLICT (already cancelled), ...
+          $ref: "#/components/responses/Error"
+  /vswitch/{vswitch-id}/server:
+    parameters:
+      - $ref: "#/components/parameters/VSwitchID"
+    post:
+      summary: Add servers to a vSwitch
+      description: The servers are processing until they have joined.
+      requestBody:
+        $ref: "#/components/requestBodies/VSwitchServers"
+      responses:
+        "201":
+          description: Accepted; the body is empty.
+        default:
+          description: >-
+            404 SERVER_NOT_FOUND, 404 VSWITCH_NOT_AVAILABLE, 409 VSWITCH_IN_PROCESS,
+            409 VSWITCH_VLAN_NOT_UNIQUE, 409 VSWITCH_SERVER_LIMIT_REACHED,
+            409 VSWITCH_PER_SERVER_LIMIT_REACHED, ...
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Remove servers from a vSwitch
+      requestBody:
+        $ref: "#/components/requestBodies/VSwitchServers"
+      responses:
+        "201":
+          description: Accepted; the body is empty.
+        default:
+          description: 404 SERVER_NOT_FOUND, 409 VSWITCH_IN_PROCESS, ...
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     basicAuth:
@@ -526,6 +643,27 @@ components:
       required: true
       schema:
         type: integer
+    VSwitchID:
+      name: vswitch-id
+      in: path
+      required: true
+      schema:
+        type: integer
+  requestBodies:
+    VSwitchServers:
+      required: true
+      content:
+        application/x-www-form-urlencoded:
+          schema:
+            type: object
+            required: [server]
+            properties:
+              server:
+                description: Server numbers (Robot takes main IPv4 addresses too).
+                type: array
+                minItems: 1
+                items:
+                  type: integer
   responses:
     Transaction:
       description: The order.
@@ -557,6 +695,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/KeyEnvelope"
+    VSwitch:
+      description: The vSwitch, a bare object.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VSwitch"
     Error:
       description: Any error. A collection that is empty is reported as 404 too.
       content:
@@ -939,6 +1083,71 @@ components:
             created_at:
               description: e.g. 2021-12-31 23:59:59.
               type: string
+    VLAN:
+      type: integer
+      minimum: 4000
+      maximum: 4091
+    VSwitchSummary:
+      type: object
+      required: [id, name, vlan, cancelled]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        vlan:
+          $ref: "#/components/schemas/VLAN"
+        cancelled:
+          description: Cancelled at a later date.
+          type: boolean
+    VSwitch:
+      allOf:
+        - $ref: "#/components/schemas/VSwitchSummary"
+        - type: object
+          required: [server, subnet, cloud_network]
+          properties:
+            server:
+              type: array
+              items:
+                type: object
+                required: [server_ip, server_ipv6_net, server_number, status]
+                properties:
+                  server_ip:
+                    type: [string, "null"]
+                  server_ipv6_net:
+                    type: string
+                  server_number:
+                    type: integer
+                  status:
+                    description: Documented as in process, sent as processing.
+                    type: string
+                    enum: [ready, processing, failed]
+            subnet:
+              type: array
+              items:
+                type: object
+                required: [ip, mask, gateway]
+                properties:
+                  ip:
+                    type: string
+                  mask:
+                    type: integer
+                  gateway:
+                    type: string
+            cloud_network:
+              type: array
+              items:
+                type: object
+                required: [id, ip, mask, gateway]
+                properties:
+                  id:
+                    type: integer
+                  ip:
+                    type: string
+                  mask:
+                    type: integer
+                  gateway:
+                    type: string
     Error:
       type: object
       required: [error]
