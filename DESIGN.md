@@ -45,7 +45,7 @@ the docs differ from reality — consult it when writing the spec.
 - Requests: `application/x-www-form-urlencoded`; arrays as `key[]=a&key[]=b`.
 - Responses: JSON wrapped in an envelope: `{"key": {...}}`, lists as `[{"key": {...}}, ...]`.
   Exception: vSwitch endpoints return bare objects, and updating a vSwitch returns nothing.
-- **An empty list is a `404`** (`GET /server` → `SERVER_NOT_FOUND "No server found"`,
+- **An empty list is a `404`** (except `GET /vswitch`, which sends `[]`) (`GET /server` → `SERVER_NOT_FOUND "No server found"`,
   `GET /key` → `NOT_FOUND "No keys found"`, ...).
 - Success: `200`, `201` on create.
 - Errors: `{"error": {"status", "code", "message"}}`; `400 INVALID_INPUT` adds `missing` / `invalid`.
@@ -55,6 +55,11 @@ the docs differ from reality — consult it when writing the spec.
 - **`401` is never retried**: 3 failed logins block the client IP for 10 minutes.
 - `503` during maintenance.
 - vSwitch server status is `processing` in reality (the docs say `in process`).
+- vSwitches, checked on a test account (2026-12-05), differ from the docs: creating answers
+  `200`, updating `201` with no body, either of `name` and `vlan` may be sent alone. Every
+  write locks the vSwitch for about 15 seconds, visible only as `409 VSWITCH_IN_PROCESS` to
+  the next write. `vlan` is checked against 4000–4091 only: two vSwitches may share one.
+  Cancelled `now`, a vSwitch is gone at once (`404`).
 - Servers are addressed by **server number**; addressing by IP is deprecated.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
@@ -477,6 +482,43 @@ installed or is to install — one request each (`/boot` allows 500 per hour):
   warns only if it is another image than `dist`.
 - Fingerprints missing in state for the image in state are filled in, and nothing else
   changes: Robot reported them late for Terraform's own installation.
+
+## vSwitch: `hrobot_vswitch`
+
+```hcl
+resource "hrobot_vswitch" "lan" {
+  name    = "lan"                               # in place
+  vlan    = 4000                                # in place, 4000–4091
+  servers = [hrobot_server.app.server_number]   # in place
+}
+```
+
+- Attributes: `name`, `vlan`, `servers` (a set of server numbers, empty when left out: the
+  resource owns the membership), computed `id` (the import ID), `cancelled`, `subnets` and
+  `cloud_networks`. Subnets are ordered for a vSwitch and cloud networks are coupled in the
+  Hetzner Console: both are read only.
+- Changing `vlan` cuts the servers off each other until their VLAN interfaces are
+  reconfigured, but loses nothing: it is applied in place without a safety switch. Robot
+  checks the uniqueness of VLANs only where it matters, for a server in two vSwitches
+  (`VSWITCH_VLAN_NOT_UNIQUE`); the plan does not.
+- Servers join and leave with one request each, then apply polls `GET /vswitch/{id}` until no
+  server is `processing`, within the create or update timeout. A server Robot reports as
+  `failed` fails the apply; the state keeps the membership Robot reports.
+- A read counts a `ready` or `processing` server as a member; a `failed` one, or one gone from
+  the vSwitch (e.g. cancelled), is not, so the next plan adds it again.
+- A server number unknown at plan time is fine; a null one (a server ordered but not delivered
+  yet) fails the plan with that explanation.
+- A write refused with `VSWITCH_IN_PROCESS` is repeated after the poll interval until the
+  timeout: Robot locks the vSwitch after every write, including the one before.
+- Destroy cancels the vSwitch `now`: it is free, a later date is of no use. A vSwitch
+  cancelled outside Terraform (at a later date) is kept in state with a warning.
+- If creating fails without an answer from the API, the error says so: names and VLANs are
+  not unique, so the vSwitch cannot be told apart from others, and is to be imported if it
+  was created.
+- Data source `hrobot_vswitch` by exactly one of `id` or `name` (several vSwitches with the
+  same name are an error).
+- Safe for the real API: the scenario runs there too, without servers (the test account has
+  none).
 
 ## Backlog (after the core is done)
 
