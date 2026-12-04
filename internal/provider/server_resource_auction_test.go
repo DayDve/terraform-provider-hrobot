@@ -83,7 +83,7 @@ import {
 			},
 			{
 				Config:      importConfig(provider, 5, ""),
-				ExpectError: regexp.MustCompile(`Server 5 is a Server Auction, not a AX42-1`),
+				ExpectError: regexp.MustCompile(`Server 5 was bought in the server auction`),
 			},
 			{
 				Config: importAuction(provider, "5"),
@@ -106,6 +106,29 @@ removed {
 	}, existingServers, fake.WithServers(fake.Server{
 		Number: 5, Product: "Server Auction", DC: "FSN1-DC8", Status: "ready", IPv6Net: "2001:db8:5::",
 	}))
+}
+
+// TestAccAuctionServerInstallationFails checks that an image create cannot install leaves the
+// bought server in state, with its installation outstanding.
+func TestAccAuctionServerInstallationFails(t *testing.T) {
+	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
+		return resource.TestCase{Steps: []resource.TestStep{
+			{ // the next plan installs, and finds no hardware reset
+				Config: auctionConfig(provider, `product_id = 2345678
+  dist = "Debian 13 base"`),
+				ExpectError: regexp.MustCompile(`Server 1000 offers no hardware reset`),
+			},
+			{
+				Config: auctionConfig(provider, `product_id = 2345678`),
+				ConfigStateChecks: []statecheck.StateCheck{
+					expectAuction("server_number", knownvalue.Int64Exact(1000)),
+					expectAuction("dist", knownvalue.Null()),
+					expectAuction("boot", knownvalue.StringExact("rescue")),
+				},
+			},
+			{Config: provider + noServers},
+		}}
+	}, ax42Product, fake.WithAuctionLots(fake.AuctionLot{ID: 2345678, Datacenter: "FSN1-DC8", ResetTypes: []string{"man"}}))
 }
 
 // TestAccAuctionTestOrder sends a test order for a lot of the auction to the real API, see

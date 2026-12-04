@@ -73,8 +73,11 @@ func (m *auctionServerModel) planCreate(ctx context.Context, c *client.Client, d
 	if m.Dist.IsNull() || m.Dist.IsUnknown() {
 		return
 	}
+	all, ok := products(ctx, c, diags)
+	if !ok {
+		return
+	}
 	var images []string
-	all := products(ctx, c, diags)
 	for i := range all {
 		images = append(images, all[i].Dists...)
 	}
@@ -96,9 +99,9 @@ func (m *auctionServerModel) planImported(ctx context.Context, state serverOrder
 func (m *auctionServerModel) planChange(state serverOrder, resp *resource.ModifyPlanResponse) bool {
 	s := state.(*auctionServerModel)
 	if !m.ProductID.IsUnknown() && !m.ProductID.Equal(s.ProductID) {
-		resp.Diagnostics.AddAttributeWarning(path.Root("product_id"), "Lot change ignored", fmt.Sprintf("Server %d "+
-			"was bought as lot %d, and the lot is gone: a change does nothing. Manage another server with another "+
-			"resource.", s.ServerNumber.ValueInt64(), s.ProductID.ValueInt64()))
+		resp.Diagnostics.AddAttributeWarning(path.Root("product_id"), "Lot change ignored", fmt.Sprintf("The server "+
+			"is bought as lot %d, and the lot is gone: a change does nothing. Manage another server with another "+
+			"resource.", s.ProductID.ValueInt64()))
 		m.ProductID = s.ProductID
 	}
 	return false

@@ -472,8 +472,11 @@ installed or is to install — one request each (`/boot` allows 500 per hour):
 - `404`, or an installation not yet taken (`active = true`): nothing changes.
 - An installation taken with other host keys than the state has: Robot installed the server
   outside Terraform (the web interface, another tool). The state takes its `dist` and
-  `host_key_fingerprints`, and the plan warns; an outstanding installation is done.
-  Fingerprints missing in state are filled in without a warning.
+  `host_key_fingerprints`, with `boot = "normal"`, and the plan warns.
+- While an installation is outstanding, any installation taken completes the order; the plan
+  warns only if it is another image than `dist`.
+- Fingerprints missing in state for the image in state are filled in, and nothing else
+  changes: Robot reported them late for Terraform's own installation.
 
 ## Backlog (after the core is done)
 

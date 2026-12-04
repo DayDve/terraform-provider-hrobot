@@ -415,6 +415,16 @@ func TestAccServerOutstandingInstallation(t *testing.T) {
 			},
 			ExpectNonEmptyPlan: true, // delivered on the next read, then installed
 		},
+		{ // a failed installation stays outstanding
+			Config: serverConfig(provider, `product_id = "AX42-1"
+  location = "FSN1"
+  dist = "Debian 13 base"
+  timeouts {
+    create = "1ns"
+    update = "1ns"
+  }`),
+			ExpectError: regexp.MustCompile(`did not boot the linux job`),
+		},
 		{
 			Config:           config,
 			ConfigPlanChecks: expectServerAction,
@@ -426,6 +436,50 @@ func TestAccServerOutstandingInstallation(t *testing.T) {
 		},
 		{Config: provider + noServers},
 	}}, orderOnly))
+}
+
+// TestAccServerOutstandingInstallationDoneOutside checks that an outstanding installation
+// done by Robot outside Terraform completes the order.
+func TestAccServerOutstandingInstallationDoneOutside(t *testing.T) {
+	t.Parallel()
+	endpoint := fake.Start(t, ax42Product, fake.WithDeliveryAfter(1))
+	config := pendingConfig(fakeProvider(endpoint), `dist = "Debian 13 base"`)
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{
+			Config:             config,
+			ExpectNonEmptyPlan: true,
+		},
+		{
+			PreConfig:        func() { installOutside(t, endpoint, "Debian 13 base") },
+			Config:           config,
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("boot", knownvalue.StringExact("normal")),
+				expectServer("host_key_fingerprints", knownvalue.MapSizeExact(3)),
+			},
+		},
+		{Config: fakeProvider(endpoint) + noServers},
+	}}, orderOnly))
+}
+
+// installOutside installs an image on server 1000 of the fake at endpoint, as the web
+// interface does, with the first key of the account.
+func installOutside(t *testing.T, endpoint, dist string) {
+	ctx := t.Context()
+	robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password, PollInterval: time.Millisecond})
+	keys, err := robot.SSHKeys(ctx)
+	if err == nil {
+		err = robot.ArmLinux(ctx, 1000, dist, []string{keys[0].Fingerprint})
+	}
+	if err == nil {
+		err = robot.Reset(ctx, 1000, client.ResetHardware)
+	}
+	if err == nil {
+		err = robot.WaitBootTaken(ctx, 1000, client.BootLinux)
+	}
+	if err != nil {
+		t.Fatalf("installing outside Terraform: %v", err)
+	}
 }
 
 // TestAccServerOutstandingInstallationDropped checks that removing dist while its
@@ -459,27 +513,10 @@ func TestAccServerOutstandingInstallationDropped(t *testing.T) {
 func TestAccServerInstalledOutside(t *testing.T) {
 	t.Parallel()
 	endpoint := fake.Start(t, ax42Product)
-	robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password, PollInterval: time.Millisecond})
 	config := func(dist string) string {
 		return serverConfig(fakeProvider(endpoint), `product_id = "AX42-1"
   location = "FSN1"
   dist = "`+dist+`"`)
-	}
-	installOutside := func() {
-		ctx := t.Context()
-		keys, err := robot.SSHKeys(ctx)
-		if err == nil {
-			err = robot.ArmLinux(ctx, 1000, "Ubuntu 24.04 LTS base", []string{keys[0].Fingerprint})
-		}
-		if err == nil {
-			err = robot.Reset(ctx, 1000, client.ResetHardware)
-		}
-		if err == nil {
-			err = robot.WaitBootTaken(ctx, 1000, client.BootLinux)
-		}
-		if err != nil {
-			t.Fatalf("installing outside Terraform: %v", err)
-		}
 	}
 	newKeys := statecheck.CompareValue(compare.ValuesDiffer())
 	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
@@ -488,7 +525,7 @@ func TestAccServerInstalledOutside(t *testing.T) {
 			ConfigStateChecks: []statecheck.StateCheck{newKeys.AddStateValue(serverAddr, tfjsonpath.New("host_key_fingerprints"))},
 		},
 		{ // the configuration follows: nothing to do
-			PreConfig:        installOutside,
+			PreConfig:        func() { installOutside(t, endpoint, "Ubuntu 24.04 LTS base") },
 			Config:           config("Ubuntu 24.04 LTS base"),
 			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
 			ConfigStateChecks: []statecheck.StateCheck{

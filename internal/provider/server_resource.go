@@ -344,13 +344,14 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, plan)...)
 }
 
-// products reads the standard products, for the images they offer.
-func products(ctx context.Context, c *client.Client, diags *diag.Diagnostics) []client.Product {
+// products reads the standard products, for the images they offer, and reports whether
+// it could.
+func products(ctx context.Context, c *client.Client, diags *diag.Diagnostics) ([]client.Product, bool) {
 	products, err := c.Products(ctx)
 	if err != nil {
 		diags.AddError("Failed to read the products", err.Error())
 	}
-	return products
+	return products, err == nil
 }
 
 // checkDist fails the plan of an order with an image that is not offered: Robot would
@@ -480,7 +481,7 @@ func (r *serverResource) deliver(ctx context.Context, plan *managedServer, numbe
 	found, readDiags := r.refresh(ctx, plan)
 	if readDiags.HasError() || !found {
 		diags.AddWarning("Failed to read the new server", fmt.Sprintf("Order %s delivered server %d, but it "+
-			"cannot be read yet: %v. Later plans read it again.", plan.TransactionID.ValueString(), number, readDiags))
+			"cannot be read yet: %s. Later plans read it again.", plan.TransactionID.ValueString(), number, summarize(readDiags)))
 		plan.setPending(client.TransactionReady)
 		plan.ServerNumber = types.Int64Value(int64(number)) // the order may be gone from Robot one day
 		plan.Name = name

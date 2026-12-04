@@ -93,6 +93,12 @@ var lot7 = WithAuctionLots(
 func TestAuctionOrderChecksTheLotAndKeys(t *testing.T) {
 	c := newClient(t, lot7)
 	keys := storeKey(t, c)
+	if lots, err := c.AuctionLots(t.Context()); err != nil || len(lots) != 1 || lots[0].ID != "7" {
+		t.Errorf("AuctionLots() = %+v, %v", lots, err)
+	}
+	if lot, err := c.AuctionLot(t.Context(), "8"); lot != nil || err != nil {
+		t.Errorf("AuctionLot(8) = %+v, %v; want none", lot, err)
+	}
 	for _, o := range []client.Order{
 		{Kind: client.AuctionOrder, ProductID: "8", AuthorizedKeys: keys},
 		{Kind: client.AuctionOrder, ProductID: "7", Addons: []string{"primary_ipv6"}, AuthorizedKeys: keys},
@@ -109,9 +115,6 @@ func TestAuctionOrderSellsTheLot(t *testing.T) {
 	ctx := t.Context()
 	order := client.Order{Kind: client.AuctionOrder, ProductID: "7", Addons: []string{"primary_ipv4"}, AuthorizedKeys: storeKey(t, c)}
 
-	if lot, err := c.AuctionLot(ctx, "7"); err != nil || lot == nil || lot.ID != "7" {
-		t.Fatalf("AuctionLot(7) = %+v, %v", lot, err)
-	}
 	test := order
 	test.Test = true
 	if tx, err := c.OrderServer(ctx, &test); err != nil || tx.Status != client.TransactionCancelled {

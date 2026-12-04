@@ -84,7 +84,7 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 			ID: p.ID, Name: p.Name, Description: p.Description, Traffic: p.Traffic, Location: location,
 			Dist: new(cmp.Or(dist, rescueSystem)), Lang: new("en"),
 		},
-		server: Server{Product: variant.ReplaceAllString(p.ID, ""), DC: location + "-DC1", Traffic: p.Traffic},
+		server: Server{Product: variant.ReplaceAllString(p.ID, ""), DC: location + "-DC1", Traffic: p.Traffic, ResetTypes: p.ResetTypes},
 	})
 }
 
@@ -108,7 +108,7 @@ func (s *servers) marketOrder(w http.ResponseWriter, r *http.Request) {
 	placed := s.place(w, r, &transaction{
 		market:  true,
 		Product: marketTransactionProduct{ID: l.ID, Name: l.Name, Traffic: l.Traffic, Dist: rescueSystem, Datacenter: l.Datacenter},
-		server:  Server{Product: "Server Auction", DC: l.Datacenter, Traffic: l.Traffic},
+		server:  Server{Product: "Server Auction", DC: l.Datacenter, Traffic: l.Traffic, ResetTypes: l.ResetTypes},
 	})
 	if placed {
 		s.lots = slices.Delete(s.lots, i, i+1)

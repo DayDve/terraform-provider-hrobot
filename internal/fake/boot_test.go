@@ -53,8 +53,8 @@ func TestResetsTakeTheBootJobs(t *testing.T) {
 	if err := c.Reset(ctx, 2, client.ResetHardware); !client.IsAPIError(err) {
 		t.Errorf("Reset() of a type not offered = %v, want INVALID_INPUT", err)
 	}
-	if i, err := c.LastInstallation(ctx, 1); i != nil || err != nil {
-		t.Errorf("LastInstallation() before the reset = %+v, %v; want none", i, err)
+	if i, err := c.LastInstallation(ctx, 1); err != nil || i == nil || !i.Active || len(i.HostKeys) != 0 {
+		t.Errorf("LastInstallation() before the reset = %+v, %v; want the armed one", i, err)
 	}
 	if err := c.Reset(ctx, 1, client.ResetHardware); err != nil {
 		t.Fatal(err)

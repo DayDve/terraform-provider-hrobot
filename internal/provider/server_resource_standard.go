@@ -66,7 +66,7 @@ func (m *serverResourceModel) planCreate(ctx context.Context, c *client.Client, 
 	if m.Dist.IsNull() || m.Dist.IsUnknown() || m.ProductID.IsUnknown() {
 		return
 	}
-	all := products(ctx, c, diags)
+	all, _ := products(ctx, c, diags)
 	if i := slices.IndexFunc(all, func(p client.Product) bool { return p.ID == m.ProductID.ValueString() }); i >= 0 {
 		checkDist(m.Dist, all[i].Dists, all[i].ID+" offers", diags)
 	}
@@ -80,6 +80,11 @@ var variantSuffix = regexp.MustCompile(`-\d+$`)
 func (m *serverResourceModel) planImported(ctx context.Context, state serverOrder, diags *diag.Diagnostics) {
 	s := state.base()
 	product := s.Product.ValueString()
+	if product == auctionProduct {
+		diags.AddError("Auction server", fmt.Sprintf("Server %d was bought in the server auction: import it as "+
+			"hrobot_auction_server.", s.ServerNumber.ValueInt64()))
+		return
+	}
 	if id := m.ProductID; !id.IsUnknown() {
 		base := variantSuffix.ReplaceAllString(id.ValueString(), "")
 		if base != product && !strings.HasSuffix(base, " "+product) {

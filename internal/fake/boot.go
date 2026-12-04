@@ -74,23 +74,26 @@ func install(srv *Server) {
 	srv.linux, srv.rescue = nil, false
 }
 
-// writeLastLinux answers with the last image Robot installed. Its host keys change with every
-// installation.
+// writeLastLinux answers with the installation armed, or else the last image Robot installed,
+// whose host keys change with every installation.
 func writeLastLinux(w http.ResponseWriter, srv *Server) {
-	if srv.installed == nil {
+	last := &linuxBoot{ServerNumber: srv.Number, Lang: "en", AuthorizedKey: []any{}, HostKey: []any{}}
+	switch {
+	case srv.linux != nil:
+		last.Dist, last.Active = *srv.linux, true
+	case srv.installed != nil:
+		last.Dist = *srv.installed
+		for _, typ := range []string{"RSA", "ECDSA", "ED25519"} {
+			var k hostKey
+			sum := sha256.Sum256(fmt.Appendf(nil, "%d/%d/%s", srv.Number, srv.installs, typ))
+			k.Key.Fingerprint, k.Key.Type, k.Key.Size = base64.RawStdEncoding.EncodeToString(sum[:]), typ, 256
+			last.HostKey = append(last.HostKey, k)
+		}
+	default:
 		api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "No installation found")
 		return
 	}
-	keys := []any{}
-	for _, typ := range []string{"RSA", "ECDSA", "ED25519"} {
-		var k hostKey
-		sum := sha256.Sum256(fmt.Appendf(nil, "%d/%d/%s", srv.Number, srv.installs, typ))
-		k.Key.Fingerprint, k.Key.Type, k.Key.Size = base64.RawStdEncoding.EncodeToString(sum[:]), typ, 256
-		keys = append(keys, k)
-	}
-	api.WriteJSON(w, http.StatusOK, envelope("linux", &linuxBoot{
-		ServerNumber: srv.Number, Dist: *srv.installed, Lang: "en", AuthorizedKey: []any{}, HostKey: keys,
-	}))
+	api.WriteJSON(w, http.StatusOK, envelope("linux", last))
 }
 
 func writeLinux(w http.ResponseWriter, srv *Server) {

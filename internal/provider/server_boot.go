@@ -310,8 +310,17 @@ func (r *serverResource) installOrdered(ctx context.Context, plan *managedServer
 	plan.HostKeyFingerprints = types.MapNull(types.StringType)
 	diags.AddWarning("Image not installed yet", fmt.Sprintf("Server %d is delivered in the rescue system, but "+
 		"installing %s failed: %v. The next apply installs it; if the server is installed otherwise meanwhile, remove "+
-		"dist from the configuration.", plan.ServerNumber.ValueInt64(), plan.Dist.ValueString(), installDiags))
+		"dist from the configuration.", plan.ServerNumber.ValueInt64(), plan.Dist.ValueString(), summarize(installDiags)))
 	return false
+}
+
+// summarize joins diagnostics into one line, for a message of another diagnostic.
+func summarize(diags diag.Diagnostics) string {
+	parts := make([]string, 0, len(diags))
+	for _, d := range diags {
+		parts = append(parts, d.Summary()+": "+d.Detail())
+	}
+	return strings.Join(parts, "; ")
 }
 
 // readInstallation takes in an installation Robot did since Terraform's last one: outside
@@ -334,9 +343,17 @@ func (r *serverResource) readInstallation(ctx context.Context, m *managedServer,
 	diags.Append(more...)
 	known := !m.HostKeyFingerprints.IsNull() && len(m.HostKeyFingerprints.Elements()) > 0
 	switch {
-	case !outstanding && fingerprints.Equal(m.HostKeyFingerprints):
+	case outstanding:
+		if last.Dist != m.Dist.ValueString() {
+			diags.AddWarning("Server installed outside Terraform", fmt.Sprintf("Robot installed %s on server %d instead "+
+				"of the %s the order is to install: the state takes it in.", last.Dist, number, m.Dist.ValueString()))
+		}
+	case !known && last.Dist == m.Dist.ValueString(): // Terraform's installation, whose keys Robot reported late
+		m.HostKeyFingerprints = fingerprints
 		return false
-	case !outstanding && known:
+	case fingerprints.Equal(m.HostKeyFingerprints):
+		return false
+	default:
 		diags.AddWarning("Server installed outside Terraform", fmt.Sprintf("Robot installed %s on server %d since "+
 			"Terraform's last installation: the state takes it in, with its new host keys.", last.Dist, number))
 	}

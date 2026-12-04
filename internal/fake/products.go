@@ -17,6 +17,8 @@ type Product struct {
 	Dists       []string `json:"dist"`
 	Locations   []string `json:"location"`
 	Addons      []Addon  `json:"orderable_addons"`
+	// ResetTypes of the servers delivered; sw, hw and man when nil.
+	ResetTypes []string `json:"-"`
 }
 
 // Addon is something that can be ordered with a product.
@@ -52,6 +54,8 @@ type AuctionLot struct {
 	Dists      []string `json:"dist"`
 	Datacenter string   `json:"datacenter"`
 	Addons     []Addon  `json:"orderable_addons"`
+	// ResetTypes of the server delivered; sw, hw and man when nil.
+	ResetTypes []string `json:"-"`
 }
 
 // WithAuctionLots starts the fake with the given lots in the server auction.
