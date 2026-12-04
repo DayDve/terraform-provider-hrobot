@@ -57,8 +57,8 @@ the docs differ from reality — consult it when writing the spec.
 - vSwitch server status is `processing` in reality (the docs say `in process`).
 - Servers are addressed by **server number**; addressing by IP is deprecated.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
-  or the Linux tab of the web interface): `dist`, `active` and the SSH `host_key`s of the
-  installed system, without a date. An image installed with the order, or by `installimage`
+  or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
+  the installed system, without a date. An image installed with the order, or by `installimage`
   from the rescue system, leaves no record: `404 NOT_FOUND` (checked on an account with 91
   servers, 2026-12-04). How long a record is kept is not known.
 - Deprecated and therefore out of scope: Storage Box (moved to the Hetzner Console API),
@@ -294,7 +294,7 @@ nothing in a configuration decides on them.
 | `authorized_keys`, `dist`, `boot` | one-shot: used by the action they belong to (see OS and boot) |
 | `addons` | chosen on order; afterwards only removing `primary_ipv4` (IPv4 cancellation) |
 | `cancellation_date` (default `now`), `reserve_location` (default `false`) | used on destroy only |
-| `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id`, `host_keys` | computed |
+| `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id`, `host_key_fingerprints` | computed |
 
 Ordering:
 
@@ -315,8 +315,8 @@ Ordering:
   `/order/server_market/transaction`) instead, listed right before the request (no clock
   comparison): exactly one new transaction for the same product (location and addons) → adopt
   it and keep waiting; none → a plain error, the next apply orders again; several (another
-  process ordered at the same time) → an error listing the transaction IDs. The order `comment` cannot be used as a marker:
-  a comment sends the order to manual processing.
+  process ordered at the same time) → an error listing the transaction IDs. The order
+  `comment` cannot be used as a marker: a comment sends the order to manual processing.
 - `addons` are empty by default, as in Robot: **without `primary_ipv4` the server has no IPv4
   address**. The provider never adds a paid addon by itself; the documentation says so up front.
   `addons` is a list, not a set: a product may need an addon more than once (`min` and `max` in
@@ -394,11 +394,13 @@ resource "hrobot_server" "app1" {
 - `install_count` (default `0`): raising it installs `dist` again, for reinstalling the same
   image as the web interface can; lowering it fails at plan time, so that rolling back a
   configuration never reinstalls by accident.
-- `host_keys` (computed): the SSH host keys of the system Robot installed last
-  (`GET /boot/{n}/linux/last`), so that configuration management gets a `known_hosts` without
-  trusting the first connection. Null where Robot reports none: a server Terraform has not
-  installed. A system installed by `installimage`, or given new host keys, is not seen by
-  Robot; configuration management finds out when SSH refuses the host.
+- `host_key_fingerprints` (computed): the SSH host key fingerprints of the system Robot
+  installed last (`GET /boot/{n}/linux/last`), by key type as Robot reports them (`RSA`,
+  `ECDSA`, `ED25519` → SHA256 in base64, without the `SHA256:` prefix of `ssh-keygen -l`).
+  Robot reports no public keys, so configuration management scans the keys and checks them
+  against these before trusting the first connection. Null where Robot reports none: a server
+  Terraform has not installed. A system installed by `installimage`, or given new host keys,
+  is not seen by Robot; configuration management finds out when the keys do not match.
 
 These attributes are **one-shot**, like the parameters of an order: they are used by the
 action they belong to, and the state records the values of the last action Terraform performed.
@@ -423,16 +425,16 @@ exception: an installation done by Robot (see Installation seen by reads).
 - Before arming an installation or the rescue system, whatever is armed is disarmed
   (`DELETE /boot/{n}/linux`, `/rescue`), so a repeated action and jobs left in the web interface
   do not get in the way.
-- After import `dist`, `boot` and `host_keys` are null: Terraform did nothing yet. The first
-  value set is a change like any other (a `dist` reinstalls, a `boot` resets), under the same
-  switches; `authorized_keys` is taken from the configuration.
+- After import `dist`, `boot` and `host_key_fingerprints` are null: Terraform did nothing yet.
+  The first value set is a change like any other (a `dist` reinstalls, a `boot` resets), under
+  the same switches; `authorized_keys` is taken from the configuration.
 - A change cannot be ignored where the state has no value to keep instead — `dist` or `boot`
   after import, `dist` after an order without one: Terraform accepts no plan that drops a
   configured value for a null. Without its switch such a change fails the plan.
 - A new `dist` together with `boot = "rescue"` fails at plan time: an installation boots its OS.
 - An action is done when Robot reports the job taken (`active` is `false` again on
   `/boot/{n}/linux` or `/boot/{n}/rescue`): the server has booted it. An installation then goes
-  on by itself, as after the web interface; its `host_keys` are read from
+  on by itself, as after the web interface; its `host_key_fingerprints` are read from
   `GET /boot/{n}/linux/last`. Waiting is limited by the `update` timeout (30 minutes by
   default, polled every 30 seconds); on timeout the action fails and the state keeps its
   previous values, so the next apply repeats it.
@@ -443,9 +445,9 @@ exception: an installation done by Robot (see Installation seen by reads).
 #### Installation after an order
 
 Orders never carry a `dist`: auction orders refuse one, and installing after delivery the same
-way for both resources gives `host_keys` to every server Terraform installs. Create orders,
-waits for delivery and installs `dist`, if set, as REINSTALL does, all within the create
-timeout. ORDER covers this installation, REINSTALL is not needed.
+way for both resources gives `host_key_fingerprints` to every server Terraform installs. Create
+orders, waits for delivery and installs `dist`, if set, as REINSTALL does, all within the
+create timeout. ORDER covers this installation, REINSTALL is not needed.
 
 - `dist` is checked at plan time, since Robot would refuse it only once the server is bought:
   against the `dists` of the product for `hrobot_server`, against the images of the standard
@@ -470,8 +472,8 @@ installed or is to install — one request each (`/boot` allows 500 per hour):
 - `404`, or an installation not yet taken (`active = true`): nothing changes.
 - An installation taken with other host keys than the state has: Robot installed the server
   outside Terraform (the web interface, another tool). The state takes its `dist` and
-  `host_keys`, and the plan warns; an outstanding installation is done. Keys missing in state
-  are filled in without a warning.
+  `host_key_fingerprints`, and the plan warns; an outstanding installation is done.
+  Fingerprints missing in state are filled in without a warning.
 
 ## Backlog (after the core is done)
 
