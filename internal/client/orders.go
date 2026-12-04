@@ -1,7 +1,6 @@
 package client
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,9 +12,6 @@ import (
 )
 
 const defaultPollInterval = 30 * time.Second
-
-// rescueSystem is the image of an order without one: the server is delivered in the rescue system.
-const rescueSystem = "Rescue system"
 
 // Transaction states.
 const (
@@ -39,8 +35,6 @@ type TransactionProduct struct {
 	ID ProductID `json:"id"`
 	// Location is null for auction orders.
 	Location *string `json:"location"`
-	// Dist is the image ordered, "Rescue system" without one.
-	Dist *string `json:"dist"`
 }
 
 // ProductID is a product variant, or an auction lot that the API sends as a number.
@@ -73,7 +67,8 @@ func (k OrderKind) transactions() string {
 	return "/order/server/transaction"
 }
 
-// Order describes a server to order.
+// Order describes a server to order. Orders carry no image: it is installed after delivery,
+// the same way for both kinds.
 type Order struct {
 	Kind OrderKind
 	// ProductID is a product variant, or the ID of an auction lot.
@@ -84,8 +79,6 @@ type Order struct {
 	Addons []string
 	// AuthorizedKeys are fingerprints of keys stored in Robot; Robot requires one.
 	AuthorizedKeys []string
-	// Dist is the image to install; without one the server is delivered in the rescue system.
-	Dist string
 	// Test validates the order without placing it.
 	Test bool
 }
@@ -101,10 +94,6 @@ func (o *Order) form() url.Values {
 	for _, k := range o.AuthorizedKeys {
 		form.Add("authorized_key[]", k)
 	}
-	if o.Dist != "" {
-		form.Set("dist", o.Dist)
-		form.Set("lang", lang)
-	}
 	if o.Test {
 		form.Set("test", "true")
 	}
@@ -115,8 +104,7 @@ func (o *Order) form() url.Values {
 func (o *Order) matches(t *Transaction) bool {
 	return string(t.Product.ID) == o.ProductID &&
 		(o.Location == "" || t.Product.Location != nil && *t.Product.Location == o.Location) &&
-		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons))) &&
-		(t.Product.Dist == nil || *t.Product.Dist == cmp.Or(o.Dist, rescueSystem))
+		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons)))
 }
 
 // OrderServer orders a server and returns the accepted order. Orders are sent one at a

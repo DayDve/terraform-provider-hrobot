@@ -47,7 +47,7 @@ resource "hrobot_server" "app" {
 - `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` in `hrobot_server_products`). **Without `primary_ipv4` the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` cancels the main IPv4 address and needs `HROBOT_ALLOW_IP_CANCEL=true`, any other change fails the plan.
 - `boot` (String) `normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it is `normal` with a `dist` and `rescue` without one. Changing it resets the server, like the reset button of the web interface. Applied only with `HROBOT_ALLOW_SERVER_RESET=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
 - `cancellation_date` (String) When destroy cancels the server: `now` (the default) or a date like `2026-12-31`, not before the earliest date Robot allows. Like any attribute it takes effect once applied.
-- `dist` (String) Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`); without one the server is delivered in the rescue system. Changing it reinstalls the server: **the disks are wiped**. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
+- `dist` (String) Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`): installed once the server is delivered, within the create timeout; an installation create could not finish is done by the next apply. Without one the server stays in the rescue system it is delivered in. Changing it reinstalls the server: **the disks are wiped**. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
 - `install_count` (Number) Raising it installs `dist` again: **the disks are wiped**. It cannot be lowered, so that rolling back a configuration never reinstalls. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
 - `location` (String) Location to order in, e.g. `FSN1`; required for products offered at several locations. Changing it replaces the server.
 - `name` (String) Server name. Robot does not keep names unique. Set after delivery; left as Robot names the server when null.
@@ -58,6 +58,7 @@ resource "hrobot_server" "app" {
 
 - `cancelled` (Boolean) Whether a cancellation is ordered.
 - `datacenter` (String) Data center, e.g. `FSN1-DC14`.
+- `host_key_fingerprints` (Map of String) SSH host key fingerprints of the system Robot installed last, by key type (`RSA`, `ECDSA`, `ED25519`): SHA256 in base64, as `ssh-keygen -l` prints them after `SHA256:`. Robot reports no public keys: check the keys a first connection is offered against these. Null until Terraform installs an image. A system installed by `installimage`, or given new host keys, is not seen.
 - `ips` (List of String) Single IP addresses of the server, the main one included.
 - `ipv4_address` (String) Main IPv4 address; null for IPv6-only servers.
 - `ipv6_network` (String) Main IPv6 network.
@@ -72,7 +73,7 @@ resource "hrobot_server" "app" {
 
 Optional:
 
-- `create` (String) How long create waits for the delivery, 2h by default. A server not delivered by then is kept in state with its order, and later plans fill it in once delivered.
+- `create` (String) How long create waits for the delivery and the installation of `dist`, 2h by default. A server not delivered by then is kept in state with its order, and later plans fill it in once delivered; the next apply installs `dist`.
 - `update` (String) How long an installation or a rescue boot waits for the server to boot it, 30m by default. The installation goes on after that by itself.
 
 

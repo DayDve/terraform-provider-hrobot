@@ -52,17 +52,18 @@ var (
 )
 
 type serverResourceModel struct {
-	ProductID        types.String `tfsdk:"product_id"`
-	Location         types.String `tfsdk:"location"`
-	Addons           types.List   `tfsdk:"addons"`
-	AuthorizedKeys   types.Set    `tfsdk:"authorized_keys"`
-	Dist             types.String `tfsdk:"dist"`
-	Boot             types.String `tfsdk:"boot"`
-	InstallCount     types.Int64  `tfsdk:"install_count"`
-	Name             types.String `tfsdk:"name"`
-	CancellationDate types.String `tfsdk:"cancellation_date"`
-	ReserveLocation  types.Bool   `tfsdk:"reserve_location"`
-	TransactionID    types.String `tfsdk:"transaction_id"`
+	ProductID           types.String `tfsdk:"product_id"`
+	Location            types.String `tfsdk:"location"`
+	Addons              types.List   `tfsdk:"addons"`
+	AuthorizedKeys      types.Set    `tfsdk:"authorized_keys"`
+	Dist                types.String `tfsdk:"dist"`
+	Boot                types.String `tfsdk:"boot"`
+	InstallCount        types.Int64  `tfsdk:"install_count"`
+	HostKeyFingerprints types.Map    `tfsdk:"host_key_fingerprints"`
+	Name                types.String `tfsdk:"name"`
+	CancellationDate    types.String `tfsdk:"cancellation_date"`
+	ReserveLocation     types.Bool   `tfsdk:"reserve_location"`
+	TransactionID       types.String `tfsdk:"transaction_id"`
 
 	ServerNumber types.Int64  `tfsdk:"server_number"`
 	Product      types.String `tfsdk:"product"`
@@ -159,8 +160,9 @@ func (r *serverResource) Schema(ctx context.Context, _ resource.SchemaRequest, r
 		Blocks: map[string]schema.Block{
 			"timeouts": timeouts.Block(ctx, timeouts.Opts{
 				Create: true,
-				CreateDescription: "How long create waits for the delivery, 2h by default. A server not delivered " +
-					"by then is kept in state with its order, and later plans fill it in once delivered.",
+				CreateDescription: "How long create waits for the delivery and the installation of `dist`, 2h by " +
+					"default. A server not delivered by then is kept in state with its order, and later plans fill it " +
+					"in once delivered; the next apply installs `dist`.",
 				Update: true,
 				UpdateDescription: "How long an installation or a rescue boot waits for the server to boot it, 30m " +
 					"by default. The installation goes on after that by itself.",
@@ -297,6 +299,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	var plan, config serverResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	outstanding := installationOutstanding(ctx, req.Private, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -304,10 +307,11 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	switch {
 	case state == nil:
 		r.require(envAllowOrder, "Server ordering not allowed", "This plan orders a server, which costs money.", &resp.Diagnostics)
+		r.checkOrderDist(ctx, &plan, &resp.Diagnostics)
 		planOrderBoot(&plan, &config, &resp.Diagnostics)
 	case state.ProductID.IsNull(): // imported: the order is taken from the configuration
 		checkImported(ctx, &plan, state, &resp.Diagnostics)
-		r.planBoot(ctx, &plan, &config, state, &resp.Diagnostics)
+		r.planBoot(ctx, &plan, &config, state, false, &resp.Diagnostics)
 	default:
 		if !plan.ProductID.Equal(state.ProductID) {
 			resp.RequiresReplace = append(resp.RequiresReplace, path.Root("product_id"))
@@ -322,13 +326,34 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		}
 		plan.AuthorizedKeys = state.AuthorizedKeys // used by actions only
 		r.planAddons(ctx, &plan, state, &resp.Diagnostics)
-		r.planBoot(ctx, &plan, &config, state, &resp.Diagnostics)
+		r.planBoot(ctx, &plan, &config, state, outstanding, &resp.Diagnostics)
 	}
 	if state != nil && state.Cancelled.ValueBool() {
 		resp.Diagnostics.AddWarning("Server cancelled outside Terraform",
 			fmt.Sprintf("Server %d is cancelled in Robot. It leaves the state once Robot no longer lists it.", state.ServerNumber.ValueInt64()))
 	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, plan)...)
+}
+
+// checkOrderDist fails the plan of an order whose product offers no such image: Robot would
+// refuse it only once the server is bought. A product missing from the catalog is left to
+// Robot, which refuses the order.
+func (r *serverResource) checkOrderDist(ctx context.Context, plan *serverResourceModel, diags *diag.Diagnostics) {
+	if plan.Dist.IsNull() || plan.Dist.IsUnknown() || plan.ProductID.IsUnknown() {
+		return
+	}
+	products, err := r.client.Products(ctx)
+	if err != nil {
+		diags.AddError("Failed to read the products", err.Error())
+		return
+	}
+	i := slices.IndexFunc(products, func(p client.Product) bool { return p.ID == plan.ProductID.ValueString() })
+	if i < 0 || slices.Contains(products[i].Dists, plan.Dist.ValueString()) {
+		return
+	}
+	images := slices.DeleteFunc(slices.Clone(products[i].Dists), func(d string) bool { return d == rescueSystem })
+	diags.AddAttributeError(path.Root("dist"), "Image not offered", fmt.Sprintf("%s offers: %s.",
+		plan.ProductID.ValueString(), strings.Join(images, ", ")))
 }
 
 // checkCancel fails a plan that cancels the server unless that is possible and allowed.
@@ -440,7 +465,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	timeout, diags := plan.Timeouts.Create(ctx, defaultCreateTimeout)
 	resp.Diagnostics.Append(diags...)
-	order := client.Order{ProductID: plan.ProductID.ValueString(), Location: plan.Location.ValueString(), Dist: plan.Dist.ValueString()}
+	order := client.Order{ProductID: plan.ProductID.ValueString(), Location: plan.Location.ValueString()}
 	resp.Diagnostics.Append(plan.Addons.ElementsAs(ctx, &order.Addons, false)...)
 	resp.Diagnostics.Append(plan.AuthorizedKeys.ElementsAs(ctx, &order.AuthorizedKeys, false)...)
 	if resp.Diagnostics.HasError() {
@@ -470,6 +495,8 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 	default:
 		r.deliver(ctx, &plan, *tx.ServerNumber, desiredName, &resp.Diagnostics)
 	}
+	installed := r.installOrdered(waitCtx, &plan, &resp.Diagnostics)
+	setOutstanding(ctx, resp.Private, !installed, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -531,6 +558,10 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 	found, diags := r.refresh(ctx, &state)
 	resp.Diagnostics.Append(diags...)
+	outstanding := installationOutstanding(ctx, req.Private, &resp.Diagnostics)
+	if found && !resp.Diagnostics.HasError() && r.readInstallation(ctx, &state, outstanding, &resp.Diagnostics) {
+		setOutstanding(ctx, resp.Private, false, &resp.Diagnostics)
+	}
 	switch {
 	case resp.Diagnostics.HasError():
 	case found:
@@ -566,10 +597,16 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 	timeout, diags := plan.Timeouts.Update(ctx, defaultUpdateTimeout)
 	resp.Diagnostics.Append(diags...)
-	bootDiags := r.applyBoot(ctx, &plan, &state, timeout)
+	done := &state
+	if installationOutstanding(ctx, req.Private, &resp.Diagnostics) {
+		done = delivered(&state)
+	}
+	bootDiags := r.applyBoot(ctx, &plan, done, timeout)
 	if bootDiags.HasError() { // the state keeps what was done last, so the next apply repeats the action
 		plan.Dist, plan.Boot, plan.InstallCount = state.Dist, state.Boot, state.InstallCount
-		plan.AuthorizedKeys = state.AuthorizedKeys
+		plan.AuthorizedKeys, plan.HostKeyFingerprints = state.AuthorizedKeys, state.HostKeyFingerprints
+	} else {
+		setOutstanding(ctx, resp.Private, false, &resp.Diagnostics)
 	}
 	found, diags := r.refresh(ctx, &plan)
 	resp.Diagnostics.Append(diags...)

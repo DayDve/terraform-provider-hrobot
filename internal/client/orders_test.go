@@ -85,8 +85,6 @@ func TestOrderServerFindsAnOrderWithoutAnswer(t *testing.T) {
 		{"other location", []string{transactionJSON("B2", "in process", "AX42-1", "HEL1")}, "", "no server was ordered"},
 		{"other addons", []string{strings.Replace(transactionJSON("B2", "in process", "AX42-1", "FSN1"),
 			`}}}`, `},"addons":["primary_ipv4"]}}`, 1)}, "", "no server was ordered"},
-		{"other image", []string{strings.Replace(transactionJSON("B2", "in process", "AX42-1", "FSN1"),
-			`"location":"FSN1"`, `"location":"FSN1","dist":"Debian 13 base"`, 1)}, "", "no server was ordered"},
 		{"ambiguous", []string{
 			transactionJSON("B2", "in process", "AX42-1", "FSN1"),
 			transactionJSON("B3", "in process", "AX42-1", "FSN1"),

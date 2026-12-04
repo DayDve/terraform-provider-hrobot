@@ -8,7 +8,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/terraform-plugin-testing/compare"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
@@ -89,6 +91,7 @@ func TestAccServerResource(t *testing.T) {
 					expectServer("status", knownvalue.StringExact("ready")),
 					expectServer("transaction_id", knownvalue.NotNull()),
 					expectServer("cancellation_date", knownvalue.StringExact("now")),
+					expectServer("host_key_fingerprints", knownvalue.MapSizeExact(3)),
 				},
 			},
 			{
@@ -231,6 +234,10 @@ func TestAccServerBoot(t *testing.T) {
 		{
 			Config:      config(`dist = "Rescue system"`),
 			ExpectError: regexp.MustCompile(`dist`),
+		},
+		{
+			Config:      config(`dist = "Windows"`),
+			ExpectError: regexp.MustCompile(`(?s)Image not offered.*AX42-1 offers: Debian 13 base, Ubuntu 24.04 LTS base`),
 		},
 		{
 			Config: config(""),
@@ -376,6 +383,115 @@ func TestAccServerPendingOrderIsNotCancelled(t *testing.T) {
 			},
 		}}
 	}, ax42Product, fake.WithDeliveryAfter(1000))
+}
+
+// orderOnly is the environment that allows ordering and cancelling servers only.
+func orderOnly(key string) string {
+	if key == envAllowOrder || key == envAllowCancel {
+		return "true"
+	}
+	return ""
+}
+
+// TestAccServerOutstandingInstallation checks that an image the order could not install
+// is installed by the next apply, without the reinstall switch.
+func TestAccServerOutstandingInstallation(t *testing.T) {
+	t.Parallel()
+	provider := fakeProvider(fake.Start(t, ax42Product, fake.WithDeliveryAfter(1)))
+	config := pendingConfig(provider, `dist = "Debian 13 base"`)
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{
+			Config: config,
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("server_number", knownvalue.Null()),
+				expectServer("dist", knownvalue.StringExact("Debian 13 base")),
+				expectServer("host_key_fingerprints", knownvalue.Null()),
+			},
+			ExpectNonEmptyPlan: true, // delivered on the next read, then installed
+		},
+		{
+			Config:           config,
+			ConfigPlanChecks: expectServerAction,
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("server_number", knownvalue.Int64Exact(1000)),
+				expectServer("boot", knownvalue.StringExact("normal")),
+				expectServer("host_key_fingerprints", knownvalue.MapSizeExact(3)),
+			},
+		},
+		{Config: provider + noServers},
+	}}, orderOnly))
+}
+
+// TestAccServerOutstandingInstallationDropped checks that removing dist while its
+// installation is outstanding records the rescue system the server was delivered in.
+func TestAccServerOutstandingInstallationDropped(t *testing.T) {
+	t.Parallel()
+	provider := fakeProvider(fake.Start(t, ax42Product, fake.WithDeliveryAfter(1)))
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{
+			Config:             pendingConfig(provider, `dist = "Debian 13 base"`),
+			ExpectNonEmptyPlan: true,
+		},
+		{
+			Config:           pendingConfig(provider, ""),
+			ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate),
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("dist", knownvalue.Null()),
+				expectServer("boot", knownvalue.StringExact("rescue")),
+			},
+		},
+		{ // installing it now is a reinstallation
+			Config:      pendingConfig(provider, `dist = "Debian 13 base"`),
+			ExpectError: regexp.MustCompile(`Server action not allowed`),
+		},
+		{Config: provider + noServers},
+	}}, orderOnly))
+}
+
+// TestAccServerInstalledOutside checks that an installation by Robot outside Terraform
+// comes into state with its new host keys.
+func TestAccServerInstalledOutside(t *testing.T) {
+	t.Parallel()
+	endpoint := fake.Start(t, ax42Product)
+	robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password, PollInterval: time.Millisecond})
+	config := func(dist string) string {
+		return serverConfig(fakeProvider(endpoint), `product_id = "AX42-1"
+  location = "FSN1"
+  dist = "`+dist+`"`)
+	}
+	installOutside := func() {
+		ctx := t.Context()
+		keys, err := robot.SSHKeys(ctx)
+		if err == nil {
+			err = robot.ArmLinux(ctx, 1000, "Ubuntu 24.04 LTS base", []string{keys[0].Fingerprint})
+		}
+		if err == nil {
+			err = robot.Reset(ctx, 1000, client.ResetHardware)
+		}
+		if err == nil {
+			err = robot.WaitBootTaken(ctx, 1000, client.BootLinux)
+		}
+		if err != nil {
+			t.Fatalf("installing outside Terraform: %v", err)
+		}
+	}
+	newKeys := statecheck.CompareValue(compare.ValuesDiffer())
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{
+			Config:            config("Debian 13 base"),
+			ConfigStateChecks: []statecheck.StateCheck{newKeys.AddStateValue(serverAddr, tfjsonpath.New("host_key_fingerprints"))},
+		},
+		{ // the configuration follows: nothing to do
+			PreConfig:        installOutside,
+			Config:           config("Ubuntu 24.04 LTS base"),
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
+			ConfigStateChecks: []statecheck.StateCheck{
+				expectServer("dist", knownvalue.StringExact("Ubuntu 24.04 LTS base")),
+				newKeys.AddStateValue(serverAddr, tfjsonpath.New("host_key_fingerprints")),
+			},
+		},
+		{Config: fakeProvider(endpoint) + noServers},
+	}}, allowAll))
 }
 
 // importConfig imports server number as hrobot_server.app of AX42-1 with body.
@@ -531,7 +647,7 @@ func TestAccServerReads(t *testing.T) {
 	})
 }
 
-// TestAccServerTestOrder sends a test order of every addon and an image to the real API, which checks it
+// TestAccServerTestOrder sends a test order of every addon to the real API, which checks it
 // without placing it and answers it as cancelled; the proxy checks the request and the answer against the spec.
 // Terraform cannot run it: no server is ever delivered.
 func TestAccServerTestOrder(t *testing.T) {
@@ -555,9 +671,6 @@ func TestAccServerTestOrder(t *testing.T) {
 			}
 		})
 		order := client.Order{ProductID: p.ID, Location: p.Locations[0], AuthorizedKeys: []string{k.Fingerprint}, Test: true}
-		if i := slices.IndexFunc(p.Dists, func(d string) bool { return d != rescueSystem }); i >= 0 {
-			order.Dist = p.Dists[i]
-		}
 		for _, a := range p.Addons {
 			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
 		}

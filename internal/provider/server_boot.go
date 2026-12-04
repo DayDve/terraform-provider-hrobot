@@ -12,6 +12,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -36,6 +38,40 @@ const rescueSystem = "Rescue system"
 // The server boots a job within minutes; an installation goes on after that by itself.
 const defaultUpdateTimeout = 30 * time.Minute
 
+// outstandingKey marks in private state an installation that completes the order and is
+// not done yet: the server is still in the rescue system it was delivered in.
+const outstandingKey = "outstanding_installation"
+
+// privateState is the private state of a resource, as requests and responses carry it.
+type privateState interface {
+	GetKey(ctx context.Context, key string) ([]byte, diag.Diagnostics)
+	SetKey(ctx context.Context, key string, value []byte) diag.Diagnostics
+}
+
+// installationOutstanding reports whether the installation that completes the order is not done yet.
+func installationOutstanding(ctx context.Context, private privateState, diags *diag.Diagnostics) bool {
+	value, more := private.GetKey(ctx, outstandingKey)
+	diags.Append(more...)
+	return len(value) > 0
+}
+
+// setOutstanding marks the installation that completes the order as outstanding, or done.
+func setOutstanding(ctx context.Context, private privateState, on bool, diags *diag.Diagnostics) {
+	var value []byte
+	if on {
+		value = []byte("true")
+	}
+	diags.Append(private.SetKey(ctx, outstandingKey, value)...)
+}
+
+// delivered returns the server as Terraform left it while its installation is outstanding:
+// without an image, in the rescue system Robot delivered it in.
+func delivered(m *serverResourceModel) *serverResourceModel {
+	d := *m
+	d.Dist, d.Boot, d.HostKeyFingerprints = types.StringNull(), types.StringValue(bootRescue), types.MapNull(types.StringType)
+	return &d
+}
+
 func oneShot(env string) string {
 	return " Applied only with `" + env + "=true`, otherwise ignored with a warning; removed from the " +
 		"configuration, the last value applied stays in state."
@@ -45,9 +81,10 @@ func oneShot(env string) string {
 func serverBootAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"dist": schema.StringAttribute{
-			MarkdownDescription: "Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`); " +
-				"without one the server is delivered in the rescue system. Changing it reinstalls the server: " +
-				"**the disks are wiped**." + oneShot(envAllowReinstall),
+			MarkdownDescription: "Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`): " +
+				"installed once the server is delivered, within the create timeout; an installation create could not " +
+				"finish is done by the next apply. Without one the server stays in the rescue system it is delivered " +
+				"in. Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall),
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.NoneOf(rescueSystem)},
@@ -66,6 +103,15 @@ func serverBootAttributes() map[string]schema.Attribute {
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.Int64{int64validator.AtLeast(0)},
+		},
+		"host_key_fingerprints": schema.MapAttribute{
+			MarkdownDescription: "SSH host key fingerprints of the system Robot installed last, by key type (`RSA`, " +
+				"`ECDSA`, `ED25519`): SHA256 in base64, as `ssh-keygen -l` prints them after `SHA256:`. Robot " +
+				"reports no public keys: check the keys a first connection is offered against these. Null until " +
+				"Terraform installs an image. A system installed by `installimage`, or given new host keys, is not seen.",
+			ElementType:   types.StringType,
+			Computed:      true,
+			PlanModifiers: []planmodifier.Map{mapplanmodifier.UseStateForUnknown()},
 		},
 	}
 }
@@ -101,8 +147,13 @@ func installs(plan, state *serverResourceModel) bool {
 
 // planBoot plans dist, boot and install_count of an existing server. Removed from the
 // configuration they keep their state; changed, they plan an action when its switch
-// allows it, and are ignored with a warning otherwise.
-func (r *serverResource) planBoot(ctx context.Context, plan, config, state *serverResourceModel, diags *diag.Diagnostics) {
+// allows it, and are ignored with a warning otherwise. An outstanding installation is
+// planned without a switch: it completes the order.
+func (r *serverResource) planBoot(ctx context.Context, plan, config, state *serverResourceModel, outstanding bool, diags *diag.Diagnostics) {
+	reinstall := envAllowReinstall
+	if outstanding && !state.pending() {
+		state, reinstall = delivered(state), ""
+	}
 	if config.Dist.IsNull() {
 		plan.Dist = state.Dist
 	}
@@ -120,27 +171,33 @@ func (r *serverResource) planBoot(ctx context.Context, plan, config, state *serv
 			"dist, boot and install_count decide on actions, so they must be known when planning.")
 		return
 	}
-	reinstall := installs(plan, state)
+	install := installs(plan, state)
 	switch {
-	case !reinstall && plan.Boot.Equal(state.Boot) && plan.InstallCount.Equal(state.InstallCount):
+	case !install && plan.Boot.Equal(state.Boot) && plan.InstallCount.Equal(state.InstallCount):
 	case plan.InstallCount.ValueInt64() < state.InstallCount.ValueInt64():
 		diags.AddAttributeError(path.Root("install_count"), "install_count lowered",
 			"install_count only grows: raising it reinstalls, lowering it would reinstall on a roll back.")
-	case !reinstall && plan.Dist.IsNull() && plan.InstallCount.ValueInt64() > state.InstallCount.ValueInt64():
+	case !install && plan.Dist.IsNull() && plan.InstallCount.ValueInt64() > state.InstallCount.ValueInt64():
 		diags.AddAttributeError(path.Root("install_count"), "Nothing to install", "install_count reinstalls dist, which is not set.")
-	case reinstall && config.Boot.ValueString() == bootRescue:
+	case install && config.Boot.ValueString() == bootRescue:
 		diags.AddAttributeError(path.Root("boot"), "Installation into the rescue system",
 			"An installation boots the image it installs: set boot to normal, or leave it out, and boot the rescue system in a later apply.")
-	case reinstall:
+	case install && reinstall == "":
+		diags.AddWarning("Installation outstanding", fmt.Sprintf("Server %d is still in the rescue system it was "+
+			"delivered in: this plan installs %s to complete the order, wiping the disks. If the server was installed "+
+			"otherwise meanwhile, remove dist from the configuration instead.", state.ServerNumber.ValueInt64(), plan.Dist.ValueString()))
+		fallthrough
+	case install:
 		plan.Boot = types.StringValue(bootNormal)
-		r.planAction(ctx, plan, config, state, envAllowReinstall, fmt.Sprintf("installs %s, wiping the disks", plan.Dist.ValueString()), diags)
+		plan.HostKeyFingerprints = types.MapUnknown(types.StringType)
+		r.planAction(ctx, plan, config, state, reinstall, fmt.Sprintf("installs %s, wiping the disks", plan.Dist.ValueString()), diags)
 	case !plan.Boot.Equal(state.Boot):
 		r.planAction(ctx, plan, config, state, envAllowReset, "boots it "+plan.Boot.ValueString()+" by a reset", diags)
 	}
 }
 
 // planAction plans an installation or a reset of the server, or ignores it with a warning
-// unless env allows it or the server is still on order.
+// unless env allows it (an empty env needs no switch) or the server is still on order.
 func (r *serverResource) planAction(ctx context.Context, plan, config, state *serverResourceModel, env, action string, diags *diag.Diagnostics) {
 	ignore := func(summary, detail string) {
 		if !config.Dist.IsNull() && state.Dist.IsNull() || !config.Boot.IsNull() && state.Boot.IsNull() {
@@ -150,12 +207,13 @@ func (r *serverResource) planAction(ctx context.Context, plan, config, state *se
 		}
 		diags.AddWarning(summary, detail+" The change of dist, boot and install_count is ignored.")
 		plan.Dist, plan.Boot, plan.InstallCount = state.Dist, state.Boot, state.InstallCount
+		plan.HostKeyFingerprints = state.HostKeyFingerprints
 	}
 	switch {
 	case state.pending():
 		ignore("Server not delivered yet", fmt.Sprintf("Order %s is still pending.", state.TransactionID.ValueString()))
 		return
-	case !r.allowed(env):
+	case env != "" && !r.allowed(env):
 		ignore("Server action not allowed", fmt.Sprintf("This plan %s on server %d. Set %s=true to allow it.",
 			action, state.ServerNumber.ValueInt64(), env))
 		return
@@ -173,7 +231,8 @@ func (r *serverResource) planAction(ctx context.Context, plan, config, state *se
 	plan.Status = types.StringUnknown()
 }
 
-// applyBoot performs the installation or the reset planned for the server.
+// applyBoot performs the installation or the reset planned for the server. An installation
+// records the host key fingerprints of the new system.
 func (r *serverResource) applyBoot(ctx context.Context, plan, state *serverResourceModel, timeout time.Duration) diag.Diagnostics {
 	var keys []string
 	diags := plan.AuthorizedKeys.ElementsAs(ctx, &keys, false)
@@ -211,8 +270,78 @@ func (r *serverResource) applyBoot(ctx context.Context, plan, state *serverResou
 	defer cancel()
 	if err := r.client.WaitBootTaken(waitCtx, number, job); err != nil {
 		diags.AddError("Server did not boot the "+job+" job", err.Error()+". The next apply repeats it.")
+		return diags
+	}
+	if job == client.BootLinux {
+		plan.HostKeyFingerprints = r.hostKeyFingerprints(ctx, number, &diags)
 	}
 	return diags
+}
+
+// hostKeyFingerprints reads the host key fingerprints of the last installation; null if
+// Robot reports none yet, the next read fills them in.
+func (r *serverResource) hostKeyFingerprints(ctx context.Context, number int, diags *diag.Diagnostics) types.Map {
+	last, err := r.client.LastInstallation(ctx, number)
+	if err != nil || last == nil || last.Active {
+		if err != nil {
+			diags.AddWarning("Failed to read the host keys", err.Error()+". The next read fills them in.")
+		}
+		return types.MapNull(types.StringType)
+	}
+	fingerprints, more := types.MapValueFrom(ctx, types.StringType, last.HostKeys)
+	diags.Append(more...)
+	return fingerprints
+}
+
+// installOrdered installs the image of the order on the delivered server, within the
+// create timeout of ctx. It reports whether the image is installed; a failure only warns,
+// since the server is bought: the next apply installs it.
+func (r *serverResource) installOrdered(ctx context.Context, plan *serverResourceModel, diags *diag.Diagnostics) bool {
+	if plan.Dist.IsNull() || plan.pending() {
+		plan.HostKeyFingerprints = types.MapNull(types.StringType)
+		return plan.Dist.IsNull()
+	}
+	deadline, _ := ctx.Deadline()
+	installDiags := r.applyBoot(ctx, plan, delivered(plan), time.Until(deadline))
+	if !installDiags.HasError() {
+		diags.Append(installDiags...)
+		return true
+	}
+	plan.HostKeyFingerprints = types.MapNull(types.StringType)
+	diags.AddWarning("Image not installed yet", fmt.Sprintf("Server %d is delivered in the rescue system, but "+
+		"installing %s failed: %v. The next apply installs it; if the server is installed otherwise meanwhile, remove "+
+		"dist from the configuration.", plan.ServerNumber.ValueInt64(), plan.Dist.ValueString(), installDiags))
+	return false
+}
+
+// readInstallation takes in an installation Robot did since Terraform's last one: outside
+// Terraform, or, while one is outstanding, the one that completes the order. It reports
+// whether there was one.
+func (r *serverResource) readInstallation(ctx context.Context, m *serverResourceModel, outstanding bool, diags *diag.Diagnostics) bool {
+	if m.pending() || m.Dist.IsNull() {
+		return false
+	}
+	number := int(m.ServerNumber.ValueInt64())
+	last, err := r.client.LastInstallation(ctx, number)
+	if err != nil {
+		diags.AddError("Failed to read the last installation", err.Error())
+		return false
+	}
+	if last == nil || last.Active {
+		return false
+	}
+	fingerprints, more := types.MapValueFrom(ctx, types.StringType, last.HostKeys)
+	diags.Append(more...)
+	known := !m.HostKeyFingerprints.IsNull() && len(m.HostKeyFingerprints.Elements()) > 0
+	switch {
+	case !outstanding && fingerprints.Equal(m.HostKeyFingerprints):
+		return false
+	case !outstanding && known:
+		diags.AddWarning("Server installed outside Terraform", fmt.Sprintf("Robot installed %s on server %d since "+
+			"Terraform's last installation: the state takes it in, with its new host keys.", last.Dist, number))
+	}
+	m.Dist, m.Boot, m.HostKeyFingerprints = types.StringValue(last.Dist), types.StringValue(bootNormal), fingerprints
+	return true
 }
 
 // disarm disarms whatever is armed for the next boot, e.g. by an earlier attempt or in the
