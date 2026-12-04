@@ -158,6 +158,19 @@ paths:
           $ref: "#/components/responses/Linux"
         default:
           $ref: "#/components/responses/Error"
+  /boot/{server-number}/linux/last:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    get:
+      summary: Get the last installation of an image done by Robot
+      description: >-
+        An installation armed by POST /boot/{server-number}/linux or in the web interface;
+        images installed with an order or by installimage leave no record (404 NOT_FOUND).
+      responses:
+        "200":
+          $ref: "#/components/responses/Linux"
+        default:
+          $ref: "#/components/responses/Error"
   /boot/{server-number}/rescue:
     parameters:
       - $ref: "#/components/parameters/ServerNumber"
@@ -321,6 +334,107 @@ paths:
           type: string
     get:
       summary: Get a server order
+      responses:
+        "200":
+          $ref: "#/components/responses/Transaction"
+        default:
+          $ref: "#/components/responses/Error"
+  /order/server_market/product:
+    get:
+      summary: List the servers of the server auction
+      description: 401 until ordering is enabled in Robot.
+      responses:
+        "200":
+          description: All lots; none is a 404 NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MarketProductEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
+  /order/server_market/product/{product-id}:
+    parameters:
+      - name: product-id
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      summary: Get a server of the server auction
+      responses:
+        "200":
+          description: The lot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketProductEnvelope"
+        default:
+          description: 404 NOT_FOUND once the lot is sold, ...
+          $ref: "#/components/responses/Error"
+  /order/server_market/transaction:
+    get:
+      summary: List the server auction orders of the last 30 days
+      responses:
+        "200":
+          description: All orders; none is a 404 NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TransactionEnvelope"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Order a server of the server auction
+      description: >-
+        20 orders per day. A key or a password is required; password and comment are not sent.
+        An image is refused (400 INVALID_INPUT, invalid dist): lots are delivered in the rescue
+        system.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [product_id]
+              properties:
+                product_id:
+                  description: The lot.
+                  type: integer
+                addon:
+                  description: Without primary_ipv4 the server has no IPv4 address.
+                  type: array
+                  items:
+                    type: string
+                authorized_key:
+                  description: >-
+                    Fingerprints of keys stored in Robot; missing or unknown keys are a 400
+                    INVALID_INPUT.
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                test:
+                  description: true validates the order without placing it.
+                  type: boolean
+      responses:
+        "201":
+          $ref: "#/components/responses/Transaction"
+        default:
+          description: 400 INVALID_INPUT, 412 PRECONDITION_FAILED, 500 INTERNAL_ERROR, ...
+          $ref: "#/components/responses/Error"
+  /order/server_market/transaction/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get a server auction order
       responses:
         "200":
           $ref: "#/components/responses/Transaction"
@@ -562,6 +676,44 @@ components:
                     type: integer
                   max:
                     type: integer
+    MarketProductEnvelope:
+      type: object
+      required: [product]
+      properties:
+        product:
+          description: Hardware details and prices are sent too and not used.
+          type: object
+          required: [id, name, traffic, dist, datacenter, orderable_addons]
+          properties:
+            id:
+              description: The lot, e.g. 2345678.
+              type: integer
+            name:
+              type: string
+            traffic:
+              type: string
+            dist:
+              description: Only the rescue system; images are installed after delivery.
+              type: array
+              items:
+                type: string
+            datacenter:
+              description: e.g. FSN1-DC8.
+              type: string
+            orderable_addons:
+              type: array
+              items:
+                type: object
+                required: [id, min, max]
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  min:
+                    type: integer
+                  max:
+                    type: integer
     TransactionEnvelope:
       type: object
       required: [transaction]
@@ -591,11 +743,13 @@ components:
             comment:
               type: [string, "null"]
             product:
+              description: Auction orders send the lot with its hardware instead of a location.
               type: object
-              required: [id, name, location]
+              required: [id, name]
               properties:
                 id:
-                  type: string
+                  description: A product variant, or the lot (an integer) of an auction order.
+                  type: [string, integer]
                 name:
                   description: e.g. Dedicated Server AX42-1.
                   type: string
@@ -611,6 +765,9 @@ components:
                   type: [string, "null"]
                 location:
                   type: [string, "null"]
+                datacenter:
+                  description: Auction orders only, e.g. FSN1-DC8.
+                  type: string
             addons:
               type: array
               items:
@@ -695,7 +852,24 @@ components:
             authorized_key:
               type: array
             host_key:
+              description: Host keys of the installed system, filled in once it is installed.
               type: array
+              items:
+                type: object
+                required: [key]
+                properties:
+                  key:
+                    type: object
+                    required: [fingerprint, type, size]
+                    properties:
+                      fingerprint:
+                        description: SHA256 in base64, without padding.
+                        type: string
+                      type:
+                        description: RSA, ECDSA or ED25519.
+                        type: string
+                      size:
+                        type: integer
     RescueEnvelope:
       type: object
       required: [rescue]
