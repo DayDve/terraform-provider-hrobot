@@ -56,6 +56,11 @@ the docs differ from reality — consult it when writing the spec.
 - `503` during maintenance.
 - vSwitch server status is `processing` in reality (the docs say `in process`).
 - Servers are addressed by **server number**; addressing by IP is deprecated.
+- `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
+  or the Linux tab of the web interface): `dist`, `active` and the SSH `host_key`s of the
+  installed system, without a date. An image installed with the order, or by `installimage`
+  from the rescue system, leaves no record: `404 NOT_FOUND` (checked on an account with 91
+  servers, 2026-12-04). How long a record is kept is not known.
 - Deprecated and therefore out of scope: Storage Box (moved to the Hetzner Console API),
   `POST /ip/{ip}` and `POST /subnet/{ip}` traffic warnings (removed on 2027-01-12).
 
@@ -151,7 +156,7 @@ one-shot `dist` and `boot` are ignored with a warning instead (see OS and boot).
 |---|---|---|
 | `HROBOT_ALLOW_SERVER_ORDER=true` | ordering a server (create, replace) | costs money |
 | `HROBOT_ALLOW_SERVER_CANCEL=true` | cancelling a server (destroy, replace) | destroys the server |
-| `HROBOT_ALLOW_SERVER_REINSTALL=true` | installing a `dist` on an existing server | wipes the disks |
+| `HROBOT_ALLOW_SERVER_REINSTALL=true` | installing a `dist` on an existing server, apart from the installation that completes an order | wipes the disks |
 | `HROBOT_ALLOW_SERVER_RESET=true` | changing `boot` (rescue on or off, then a reset) | interrupts the server |
 | `HROBOT_ALLOW_IP_CANCEL=true` | removing `primary_ipv4` from `addons` | the address is gone for good |
 
@@ -211,7 +216,9 @@ OS installation; they differ only in how the server is ordered.
 |---|---|---|
 | Order | `POST /order/server/transaction` | `POST /order/server_market/transaction` |
 | `product_id` | product variant, e.g. `AX42-1` (see `hrobot_server_products`) | Server AuctionID (integer), copied from the auction page |
-| Order parameters | `product_id`, `location`, `addons`, `authorized_keys`, `dist` | `product_id`, `addons`, `authorized_keys` |
+| Order parameters | `product_id`, `location`, `addons`, `authorized_keys` | `product_id`, `addons`, `authorized_keys` |
+| `dist` | installed after delivery (see OS and boot) | the same |
+| Import | the server's product is a variant of `product_id` | the server's product is `Server Auction` |
 | Billing | — | hourly with a monthly cap |
 
 ### Reading servers
@@ -261,15 +268,16 @@ nothing in a configuration decides on them.
   higher prices; the API is not affected by that.
 - An auction `product_id` missing from the catalog only warns at plan time: the catalog of
   another account might differ, and a sold lot fails the order anyway.
-- Orders are sent one at a time, even when Terraform creates several servers in parallel
-  (the Robot web interface mixes up lots when several are ordered at once; the API behaviour
-  with parallel orders is unknown). See Attribute semantics for what the lock covers.
+- Orders are sent one at a time, standard and auction ones under the same lock, even when
+  Terraform creates several servers in parallel (the Robot web interface mixes up lots when
+  several are ordered at once; the API behaviour with parallel orders is unknown). See
+  Attribute semantics for what the lock covers.
 
 ### Lifecycle
 
 | Operation | API | Switch |
 |---|---|---|
-| Create | order (with `dist`, if set) → poll `GET .../transaction/{id}` until `ready` | ORDER |
+| Create | order → poll `GET .../transaction/{id}` until `ready` → install `dist`, if set | ORDER |
 | Read | the cached `GET /server` list | — |
 | Rename | `POST /server/{n}` (`server_name`) | — |
 | OS install, boot | see OS and boot | REINSTALL, RESET |
@@ -281,12 +289,12 @@ nothing in a configuration decides on them.
 
 | Attribute | On change |
 |---|---|
-| `product_id`, `location` | `hrobot_server`: **replace** (cancel + order); `hrobot_auction_server`: order-only, ignored after create (the lot is gone once bought) |
+| `product_id`, `location` | `hrobot_server`: **replace** (cancel + order); `hrobot_auction_server`: order-only, ignored after create with a warning (the lot is gone once bought; another server is another resource) |
 | `name` | in-place rename |
 | `authorized_keys`, `dist`, `boot` | one-shot: used by the action they belong to (see OS and boot) |
 | `addons` | chosen on order; afterwards only removing `primary_ipv4` (IPv4 cancellation) |
 | `cancellation_date` (default `now`), `reserve_location` (default `false`) | used on destroy only |
-| `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id` | computed |
+| `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id`, `host_keys` | computed |
 
 Ordering:
 
@@ -303,10 +311,11 @@ Ordering:
   reconciliation (seconds), not the delivery, so servers ordered together are delivered in
   parallel. Two concurrent orders for the same product would make reconciliation ambiguous.
 - An order `POST` that fails with a network error is never retried. The provider reconciles via
-  the transaction list instead, listed right before the request (no clock comparison): exactly
-  one new transaction for the same product (location and addons) → adopt it and keep waiting; none →
-  a plain error, the next apply orders again; several (another process ordered at the same
-  time) → an error listing the transaction IDs. The order `comment` cannot be used as a marker:
+  the transaction list of its kind (`/order/server/transaction` or
+  `/order/server_market/transaction`) instead, listed right before the request (no clock
+  comparison): exactly one new transaction for the same product (location and addons) → adopt
+  it and keep waiting; none → a plain error, the next apply orders again; several (another
+  process ordered at the same time) → an error listing the transaction IDs. The order `comment` cannot be used as a marker:
   a comment sends the order to manual processing.
 - `addons` are empty by default, as in Robot: **without `primary_ipv4` the server has no IPv4
   address**. The provider never adds a paid addon by itself; the documentation says so up front.
@@ -336,6 +345,9 @@ Import:
   server's product, `location` starts the `datacenter` (`FSN1` for `FSN1-DC14`) and `addons`
   lists `primary_ipv4` exactly when the server has an IPv4 address. A mismatch fails the plan:
   the wrong server was imported.
+- `hrobot_auction_server` imports only servers whose product is `Server Auction`, the same
+  check refuses them for `hrobot_server`. Its `product_id` cannot be checked (the server does
+  not report its lot) and is taken from the configuration as is.
 - A cancelled server cannot be imported: withdraw the cancellation in Robot first.
 - `location` replaces the server only when it names another location than the server is in:
   setting the current one (`FSN1` for `FSN1-DC14`) or removing it only updates the state.
@@ -374,20 +386,25 @@ resource "hrobot_server" "app1" {
 - `authorized_keys` (**required**): fingerprints of keys stored in Robot, given to every system
   an action brings up — the delivered one, an installation, the rescue system. Robot accepts no
   order without a key or a root password, and the provider never sends a password.
-- `dist`: an image of `hrobot_server_products` (`dists`). Null orders the server without an
-  installation: Robot delivers it in the rescue system (it answers `dist = "Rescue system"`).
-  `"Rescue system"` itself is refused at plan time: that is `boot = "rescue"`.
+- `dist`: an image of `hrobot_server_products` (`dists`), installed after delivery (see
+  Installation after an order). Null leaves the server in the rescue system Robot delivers it
+  in. `"Rescue system"` itself is refused at plan time: that is `boot = "rescue"`.
 - `boot`: `normal` (rescue off, then a reset) or `rescue` (rescue on with `authorized_keys`, then
   a reset). The reset is `hw`, the reset button of the web interface.
 - `install_count` (default `0`): raising it installs `dist` again, for reinstalling the same
   image as the web interface can; lowering it fails at plan time, so that rolling back a
   configuration never reinstalls by accident.
+- `host_keys` (computed): the SSH host keys of the system Robot installed last
+  (`GET /boot/{n}/linux/last`), so that configuration management gets a `known_hosts` without
+  trusting the first connection. Null where Robot reports none: a server Terraform has not
+  installed. A system installed by `installimage`, or given new host keys, is not seen by
+  Robot; configuration management finds out when SSH refuses the host.
 
 These attributes are **one-shot**, like the parameters of an order: they are used by the
 action they belong to, and the state records the values of the last action Terraform performed.
 Robot cannot report whether a server runs its OS or the rescue system — only whether the rescue
-system is armed for the next boot — so reads never change them, and actions taken in the web
-interface are not seen.
+system is armed for the next boot — nor what is on its disks, so reads keep them, with one
+exception: an installation done by Robot (see Installation seen by reads).
 
 | Change against the state | Without the switch | With the switch |
 |---|---|---|
@@ -397,29 +414,64 @@ interface are not seen.
 
 - After an order `boot` is `normal` with a `dist` and `rescue` without one; a `boot` in the
   configuration that says otherwise fails at plan time.
-- Removing an attribute from the configuration keeps its value in state and does nothing.
+- Removing an attribute from the configuration keeps its value in state and does nothing
+  (except for an outstanding installation, see Installation after an order).
 - An undelivered order ignores changes, with a warning, until the server is delivered.
-- `dist` is not checked at plan time (except `"Rescue system"`): Robot refuses an unknown image
-  both in the order and in `POST /boot/{n}/linux`, before anything is ordered or reset. The
-  language is always `en`, the only one Robot offers.
+- On a delivered server `dist` is not checked at plan time (except `"Rescue system"`): Robot
+  refuses an unknown image in `POST /boot/{n}/linux`, before anything is reset. The language is
+  always `en`, the only one Robot offers.
 - Before arming an installation or the rescue system, whatever is armed is disarmed
   (`DELETE /boot/{n}/linux`, `/rescue`), so a repeated action and jobs left in the web interface
   do not get in the way.
-- After import `dist` and `boot` are null: Terraform did nothing yet. The first value set is a
-  change like any other (a `dist` reinstalls, a `boot` resets), under the same switches;
-  `authorized_keys` is taken from the configuration.
+- After import `dist`, `boot` and `host_keys` are null: Terraform did nothing yet. The first
+  value set is a change like any other (a `dist` reinstalls, a `boot` resets), under the same
+  switches; `authorized_keys` is taken from the configuration.
 - A change cannot be ignored where the state has no value to keep instead — `dist` or `boot`
   after import, `dist` after an order without one: Terraform accepts no plan that drops a
   configured value for a null. Without its switch such a change fails the plan.
 - A new `dist` together with `boot = "rescue"` fails at plan time: an installation boots its OS.
 - An action is done when Robot reports the job taken (`active` is `false` again on
   `/boot/{n}/linux` or `/boot/{n}/rescue`): the server has booted it. An installation then goes
-  on by itself, as after the web interface. Waiting is limited by the `update` timeout (30
-  minutes by default, polled every 30 seconds); on timeout the action fails and the state keeps
-  its previous values, so the next apply repeats it.
+  on by itself, as after the web interface; its `host_keys` are read from
+  `GET /boot/{n}/linux/last`. Waiting is limited by the `update` timeout (30 minutes by
+  default, polled every 30 seconds); on timeout the action fails and the state keeps its
+  previous values, so the next apply repeats it.
 - A server whose reset types (`GET /reset/{n}`) lack `hw` fails the plan of an action.
 - The root password is never set: actions always pass keys, and a password in an answer of
   Robot is never stored.
+
+#### Installation after an order
+
+Orders never carry a `dist`: auction orders refuse one, and installing after delivery the same
+way for both resources gives `host_keys` to every server Terraform installs. Create orders,
+waits for delivery and installs `dist`, if set, as REINSTALL does, all within the create
+timeout. ORDER covers this installation, REINSTALL is not needed.
+
+- `dist` is checked at plan time, since Robot would refuse it only once the server is bought:
+  against the `dists` of the product for `hrobot_server`, against the images of the standard
+  catalog for `hrobot_auction_server` (its own catalog lists only the rescue system).
+- When create cannot install — the delivery outlasts the create timeout, the job is not taken
+  in time, Robot refuses — it ends with a warning, not an error: an error would taint the
+  server, and the next apply would cancel it. The state keeps `dist` and `boot` of the
+  configuration (Terraform accepts no other result for configured values) and marks the
+  installation as outstanding in private state.
+- While it is outstanding, every plan of a delivered server shows an update that installs
+  `dist`, without REINSTALL: it completes the order.
+- Whoever installed the server otherwise in between (`installimage` is not seen by Robot)
+  removes `dist` from the configuration: the state then records `dist = null` and
+  `boot = "rescue"`, what Terraform did, and the mark is dropped. A `dist` set later is a
+  reinstallation under REINSTALL.
+
+#### Installation seen by reads
+
+Reads call `GET /boot/{n}/linux/last` for servers with a `dist` in state — the ones Terraform
+installed or is to install — one request each (`/boot` allows 500 per hour):
+
+- `404`, or an installation not yet taken (`active = true`): nothing changes.
+- An installation taken with other host keys than the state has: Robot installed the server
+  outside Terraform (the web interface, another tool). The state takes its `dist` and
+  `host_keys`, and the plan warns; an outstanding installation is done. Keys missing in state
+  are filled in without a warning.
 
 ## Backlog (after the core is done)
 
