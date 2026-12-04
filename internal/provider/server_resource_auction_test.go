@@ -61,6 +61,21 @@ func TestAccAuctionServer(t *testing.T) {
 				ConfigPlanChecks:  resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
 				ConfigStateChecks: []statecheck.StateCheck{expectAuction("product_id", knownvalue.Int64Exact(2345678))},
 			},
+			{ // nor planned as a change while unknown
+				Config: auctionConfig(provider, `product_id = terraform_data.lot.output
+  addons = ["primary_ipv4"]
+  dist = "Debian 13 base"`) + `
+resource "terraform_data" "lot" {
+  input            = 7
+  triggers_replace = [timestamp()]
+}
+`,
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectKnownValue(auctionAddr, tfjsonpath.New("product_id"), knownvalue.Int64Exact(2345678)),
+				}},
+				ExpectNonEmptyPlan: true,
+				ConfigStateChecks:  []statecheck.StateCheck{expectAuction("product_id", knownvalue.Int64Exact(2345678))},
+			},
 			{Config: provider + noServers},
 		}}
 	}, ax42Product, auctionLot)

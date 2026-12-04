@@ -102,7 +102,7 @@ func (m *auctionServerModel) planChange(state serverOrder, resp *resource.Modify
 		resp.Diagnostics.AddAttributeWarning(path.Root("product_id"), "Lot change ignored", fmt.Sprintf("The server "+
 			"is bought as lot %d, and the lot is gone: a change does nothing. Manage another server with another "+
 			"resource.", s.ProductID.ValueInt64()))
-		m.ProductID = s.ProductID
 	}
+	m.ProductID = s.ProductID // also when unknown: the plan shows no lot change
 	return false
 }
