@@ -16,16 +16,21 @@ func transactionJSON(id, status, product, location string) string {
 		id, status, product, location)
 }
 
-// orderAPI answers the order endpoints: the order list holds existing orders, and
-// the order itself adds placed ones to the list and then answers with answer.
+// orderAPI answers the standard order endpoints, see kindOrderAPI.
 func orderAPI(t *testing.T, existing, placed []string, answer http.HandlerFunc) http.HandlerFunc {
+	return kindOrderAPI(t, StandardOrder, existing, placed, answer)
+}
+
+// kindOrderAPI answers the order endpoints of a kind: the order list holds existing orders,
+// and the order itself adds placed ones to the list and then answers with answer.
+func kindOrderAPI(t *testing.T, kind OrderKind, existing, placed []string, answer http.HandlerFunc) http.HandlerFunc {
 	var mu sync.Mutex
 	orders := existing
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /key":
 			respond(http.StatusOK, `[]`)(w, r)
-		case "GET /order/server/transaction":
+		case "GET " + kind.transactions():
 			mu.Lock()
 			list := strings.Join(orders, ",")
 			mu.Unlock()
@@ -34,7 +39,7 @@ func orderAPI(t *testing.T, existing, placed []string, answer http.HandlerFunc) 
 				return
 			}
 			respond(http.StatusOK, "["+list+"]")(w, r)
-		case "POST /order/server/transaction":
+		case "POST " + kind.transactions():
 			mu.Lock()
 			orders = append(orders, placed...)
 			mu.Unlock()
@@ -104,6 +109,18 @@ func TestOrderServerFindsAnOrderWithoutAnswer(t *testing.T) {
 	}
 }
 
+func TestOrderServerFindsAnAuctionOrder(t *testing.T) {
+	placed := []string{
+		`{"transaction":{"id":"B2","status":"in process","product":{"id":2},"addons":[]}}`,
+		`{"transaction":{"id":"B3","status":"in process","product":{"id":2345678},"addons":[]}}`,
+	}
+	c := newTestClient(t, kindOrderAPI(t, AuctionOrder, nil, placed, dropConnection))
+	tx, err := c.OrderServer(t.Context(), &Order{Kind: AuctionOrder, ProductID: "2345678"})
+	if err != nil || tx.ID != "B3" || tx.Product.ID != "2345678" {
+		t.Errorf("OrderServer() = %+v, %v; want B3", tx, err)
+	}
+}
+
 func TestOrderServerRejectedIsNotLookedUp(t *testing.T) {
 	placed := []string{transactionJSON("B2", "in process", "AX42-1", "FSN1")} // looking it up would adopt it
 	c := newTestClient(t, orderAPI(t, nil, placed, respond(http.StatusPreconditionFailed,
@@ -155,7 +172,7 @@ func TestWaitServerOrder(t *testing.T) {
 	if _, err := c.Servers(t.Context()); err != nil { // cached before the server is delivered
 		t.Fatal(err)
 	}
-	tx, err := c.WaitServerOrder(t.Context(), "B 1")
+	tx, err := c.WaitServerOrder(t.Context(), StandardOrder, "B 1")
 	if err != nil || tx.Status != TransactionReady || *tx.ServerNumber != 7 {
 		t.Fatalf("WaitServerOrder() = %+v, %v", tx, err)
 	}
@@ -171,7 +188,7 @@ func TestWaitServerOrderStopsWithTheContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	c.pollInterval = time.Millisecond
-	if _, err := c.WaitServerOrder(ctx, "B1"); ctx.Err() == nil || err == nil {
+	if _, err := c.WaitServerOrder(ctx, StandardOrder, "B1"); ctx.Err() == nil || err == nil {
 		t.Errorf("WaitServerOrder() error = %v, want one after the timeout", err)
 	}
 }

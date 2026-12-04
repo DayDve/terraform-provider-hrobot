@@ -1,6 +1,9 @@
 package client
 
-import "context"
+import (
+	"context"
+	"net/url"
+)
 
 // Product is a standard server product that can be ordered.
 type Product struct {
@@ -26,4 +29,27 @@ type Addon struct {
 // Products lists the standard products for ordering.
 func (c *Client) Products(ctx context.Context) ([]Product, error) {
 	return list[Product](ctx, c, "/order/server/product", "product")
+}
+
+// AuctionLot is a server offered in the server auction.
+type AuctionLot struct {
+	ID     ProductID `json:"id"`
+	Addons []Addon   `json:"orderable_addons"`
+}
+
+// AuctionLots lists the servers of the server auction.
+func (c *Client) AuctionLots(ctx context.Context) ([]AuctionLot, error) {
+	return list[AuctionLot](ctx, c, "/order/server_market/product", "product")
+}
+
+// AuctionLot returns a lot of the server auction, nil once it is sold.
+func (c *Client) AuctionLot(ctx context.Context, id string) (*AuctionLot, error) {
+	lot, err := get[AuctionLot](ctx, c, "/order/server_market/product/"+url.PathEscape(id), "product")
+	if IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &lot, nil
 }

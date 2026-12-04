@@ -81,3 +81,38 @@ func bootPath(number int, job string) string {
 func resetPath(number int) string {
 	return fmt.Sprintf("/reset/%d", number)
 }
+
+// Installation is the last installation of an image Robot did on a server.
+type Installation struct {
+	Dist string
+	// Active is true while the installation is armed and not yet taken by the server.
+	Active bool
+	// HostKeys maps key types (RSA, ECDSA, ED25519) to SHA256 fingerprints in base64.
+	HostKeys map[string]string
+}
+
+// LastInstallation returns the last installation of an image Robot did on a server, nil if
+// Robot knows of none: an image installed with the order or by installimage leaves no record.
+func (c *Client) LastInstallation(ctx context.Context, number int) (*Installation, error) {
+	last, err := get[struct {
+		Dist    string `json:"dist"`
+		Active  bool   `json:"active"`
+		HostKey []struct {
+			Key struct {
+				Type        string `json:"type"`
+				Fingerprint string `json:"fingerprint"`
+			} `json:"key"`
+		} `json:"host_key"`
+	}](ctx, c, bootPath(number, BootLinux)+"/last", BootLinux)
+	if IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	keys := make(map[string]string, len(last.HostKey))
+	for _, k := range last.HostKey {
+		keys[k.Key.Type] = k.Key.Fingerprint
+	}
+	return &Installation{Dist: last.Dist, Active: last.Active, HostKeys: keys}, nil
+}

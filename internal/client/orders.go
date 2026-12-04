@@ -3,6 +3,7 @@ package client
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -35,14 +36,47 @@ type Transaction struct {
 
 // TransactionProduct is what was ordered.
 type TransactionProduct struct {
-	ID       string  `json:"id"`
+	ID ProductID `json:"id"`
+	// Location is null for auction orders.
 	Location *string `json:"location"`
 	// Dist is the image ordered, "Rescue system" without one.
 	Dist *string `json:"dist"`
 }
 
+// ProductID is a product variant, or an auction lot that the API sends as a number.
+type ProductID string
+
+// UnmarshalJSON accepts a string or a number.
+func (p *ProductID) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] != '"' {
+		var n json.Number
+		err := json.Unmarshal(data, &n)
+		*p = ProductID(n)
+		return err
+	}
+	return json.Unmarshal(data, (*string)(p))
+}
+
+// OrderKind tells standard orders from auction ones: they have endpoints of their own.
+type OrderKind int
+
+// Order kinds.
+const (
+	StandardOrder OrderKind = iota // /order/server
+	AuctionOrder                   // /order/server_market
+)
+
+func (k OrderKind) transactions() string {
+	if k == AuctionOrder {
+		return "/order/server_market/transaction"
+	}
+	return "/order/server/transaction"
+}
+
 // Order describes a server to order.
 type Order struct {
+	Kind OrderKind
+	// ProductID is a product variant, or the ID of an auction lot.
 	ProductID string
 	// Location may be empty for products offered at one location only.
 	Location string
@@ -79,7 +113,7 @@ func (o *Order) form() url.Values {
 
 // matches reports whether a transaction may be the result of the order.
 func (o *Order) matches(t *Transaction) bool {
-	return t.Product.ID == o.ProductID &&
+	return string(t.Product.ID) == o.ProductID &&
 		(o.Location == "" || t.Product.Location != nil && *t.Product.Location == o.Location) &&
 		slices.Equal(slices.Sorted(slices.Values(o.Addons)), slices.Sorted(slices.Values(t.Addons))) &&
 		(t.Product.Dist == nil || *t.Product.Dist == cmp.Or(o.Dist, rescueSystem))
@@ -92,11 +126,11 @@ func (c *Client) OrderServer(ctx context.Context, o *Order) (Transaction, error)
 	c.orderMu.Lock()
 	defer c.orderMu.Unlock()
 
-	before, err := c.ServerTransactions(ctx)
+	before, err := c.ServerTransactions(ctx, o.Kind)
 	if err != nil {
 		return Transaction{}, fmt.Errorf("listing the orders before ordering: %w", err)
 	}
-	t, err := call[Transaction](ctx, c, http.MethodPost, "/order/server/transaction", o.form(), "transaction")
+	t, err := call[Transaction](ctx, c, http.MethodPost, o.Kind.transactions(), o.form(), "transaction")
 	if err == nil || IsAPIError(err) || o.Test {
 		return t, err
 	}
@@ -106,7 +140,7 @@ func (c *Client) OrderServer(ctx context.Context, o *Order) (Transaction, error)
 
 // findOrder looks for the order that failed with orderErr among the new orders.
 func (c *Client) findOrder(ctx context.Context, o *Order, before []Transaction, orderErr error) (Transaction, error) {
-	after, err := c.ServerTransactions(ctx)
+	after, err := c.ServerTransactions(ctx, o.Kind)
 	if err != nil {
 		return Transaction{}, fmt.Errorf("%w; whether the server was ordered is unknown, listing the orders failed: %w", orderErr, err)
 	}
@@ -133,14 +167,14 @@ func (c *Client) findOrder(ctx context.Context, o *Order, before []Transaction, 
 	}
 }
 
-// ServerTransactions lists the server orders of the last 30 days.
-func (c *Client) ServerTransactions(ctx context.Context) ([]Transaction, error) {
-	return list[Transaction](ctx, c, "/order/server/transaction", "transaction")
+// ServerTransactions lists the server orders of a kind of the last 30 days.
+func (c *Client) ServerTransactions(ctx context.Context, kind OrderKind) ([]Transaction, error) {
+	return list[Transaction](ctx, c, kind.transactions(), "transaction")
 }
 
 // ServerTransaction returns a server order.
-func (c *Client) ServerTransaction(ctx context.Context, id string) (Transaction, error) {
-	t, err := get[Transaction](ctx, c, "/order/server/transaction/"+url.PathEscape(id), "transaction")
+func (c *Client) ServerTransaction(ctx context.Context, kind OrderKind, id string) (Transaction, error) {
+	t, err := get[Transaction](ctx, c, kind.transactions()+"/"+url.PathEscape(id), "transaction")
 	if err == nil && t.Status == TransactionReady {
 		c.serverCache.drop() // the new server is missing from a list loaded before
 	}
@@ -149,9 +183,9 @@ func (c *Client) ServerTransaction(ctx context.Context, id string) (Transaction,
 
 // WaitServerOrder polls a server order until it is ready, with its server number, or
 // cancelled. It stops with the context: delivery may take days.
-func (c *Client) WaitServerOrder(ctx context.Context, id string) (Transaction, error) {
+func (c *Client) WaitServerOrder(ctx context.Context, kind OrderKind, id string) (Transaction, error) {
 	for {
-		t, err := c.ServerTransaction(ctx, id)
+		t, err := c.ServerTransaction(ctx, kind, id)
 		if err != nil || t.Status == TransactionReady && t.ServerNumber != nil || t.Status == TransactionCancelled {
 			return t, err
 		}

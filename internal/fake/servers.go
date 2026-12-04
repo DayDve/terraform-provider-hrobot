@@ -33,6 +33,8 @@ type Server struct {
 	linux            *string // the image armed for the next boot
 	rescue           bool    // whether the rescue system is armed for the next boot
 	booting          int     // reads of a boot job left until a reset server has taken it
+	installs         int     // images installed by Robot
+	installed        *string // the last image installed by Robot
 }
 
 // Subnet is a subnet routed to a server.
@@ -60,6 +62,7 @@ type servers struct {
 	list          []Server // by number
 	next          int      // number of the next delivered server
 	products      []Product
+	lots          []AuctionLot // unsold
 	orders        []*transaction
 	deliveryAfter int
 	keys          *keys // the keys an order may name
@@ -71,6 +74,7 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 		list:          slices.SortedFunc(slices.Values(o.servers), func(a, b Server) int { return cmp.Compare(a.Number, b.Number) }),
 		next:          1000,
 		products:      o.products,
+		lots:          slices.Clone(o.lots),
 		deliveryAfter: cmp.Or(o.deliveryAfter, 2),
 	}
 	if n := len(s.list); n > 0 {
@@ -80,6 +84,9 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 		p := &s.products[i]
 		p.Description, p.Dists, p.Locations, p.Addons = orEmpty(p.Description), orEmpty(p.Dists), orEmpty(p.Locations), orEmpty(p.Addons)
 	}
+	for i := range s.lots {
+		s.lots[i].Dists, s.lots[i].Addons = []string{rescueSystem}, orEmpty(s.lots[i].Addons)
+	}
 	mux.HandleFunc("GET /server", s.listServers)
 	mux.HandleFunc("POST /server/{number}", s.rename)
 	mux.HandleFunc("GET /server/{number}/cancellation", s.serve(writeCancellation))
@@ -87,6 +94,7 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	mux.HandleFunc("POST /ip/{ip}/cancellation", s.cancelIP)
 	mux.HandleFunc("GET /boot/{number}/linux", s.serve(booted(writeLinux)))
 	mux.HandleFunc("POST /boot/{number}/linux", s.armLinux)
+	mux.HandleFunc("GET /boot/{number}/linux/last", s.serve(writeLastLinux))
 	mux.HandleFunc("DELETE /boot/{number}/linux", s.serve(func(w http.ResponseWriter, srv *Server) {
 		srv.linux = nil
 		writeLinux(w, srv)
@@ -100,9 +108,14 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	mux.HandleFunc("GET /reset/{number}", s.serve(writeResetTypes))
 	mux.HandleFunc("POST /reset/{number}", s.reset)
 	mux.HandleFunc("GET /order/server/product", s.listProducts)
-	mux.HandleFunc("GET /order/server/transaction", s.listOrders)
+	mux.HandleFunc("GET /order/server/transaction", s.listOrders(false))
 	mux.HandleFunc("POST /order/server/transaction", s.order)
-	mux.HandleFunc("GET /order/server/transaction/{id}", s.getOrder)
+	mux.HandleFunc("GET /order/server/transaction/{id}", s.getOrder(false))
+	mux.HandleFunc("GET /order/server_market/product", s.listLots)
+	mux.HandleFunc("GET /order/server_market/product/{id}", s.getLot)
+	mux.HandleFunc("GET /order/server_market/transaction", s.listOrders(true))
+	mux.HandleFunc("POST /order/server_market/transaction", s.marketOrder)
+	mux.HandleFunc("GET /order/server_market/transaction/{id}", s.getOrder(true))
 }
 
 func (s *servers) listServers(w http.ResponseWriter, _ *http.Request) {

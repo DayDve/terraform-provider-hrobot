@@ -458,7 +458,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	tx, err = r.client.WaitServerOrder(waitCtx, tx.ID)
+	tx, err = r.client.WaitServerOrder(waitCtx, client.StandardOrder, tx.ID)
 	switch {
 	case err != nil:
 		resp.Diagnostics.AddWarning("Server not delivered yet", fmt.Sprintf("Order %s is accepted, but the server "+
@@ -499,7 +499,7 @@ func (r *serverResource) deliver(ctx context.Context, plan *serverResourceModel,
 // the order was cancelled or the server is gone.
 func (r *serverResource) refresh(ctx context.Context, m *serverResourceModel) (found bool, diags diag.Diagnostics) {
 	if m.pending() {
-		tx, err := r.client.ServerTransaction(ctx, m.TransactionID.ValueString())
+		tx, err := r.client.ServerTransaction(ctx, client.StandardOrder, m.TransactionID.ValueString())
 		switch {
 		case err != nil:
 			diags.AddError("Failed to read server order", err.Error())

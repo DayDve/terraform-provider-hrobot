@@ -26,6 +26,7 @@ type Option func(*options)
 type options struct {
 	servers       []Server
 	products      []Product
+	lots          []AuctionLot
 	deliveryAfter int
 }
 

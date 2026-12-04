@@ -1,6 +1,9 @@
 package fake
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -18,6 +21,14 @@ type linuxBoot struct {
 	Password      *string `json:"password"` // always null: the fake hands out no passwords
 	AuthorizedKey []any   `json:"authorized_key"`
 	HostKey       []any   `json:"host_key"`
+}
+
+type hostKey struct {
+	Key struct {
+		Fingerprint string `json:"fingerprint"`
+		Type        string `json:"type"`
+		Size        int    `json:"size"`
+	} `json:"key"`
 }
 
 type rescueBoot struct {
@@ -47,11 +58,39 @@ func booted(write func(http.ResponseWriter, *Server)) func(http.ResponseWriter, 
 		if srv.booting > 0 {
 			srv.booting--
 			if srv.booting == 0 {
-				srv.linux, srv.rescue = nil, false
+				install(srv)
 			}
 		}
 		write(w, srv)
 	}
+}
+
+// install takes the boot jobs of a server: an armed image is installed.
+func install(srv *Server) {
+	if srv.linux != nil {
+		srv.installs++
+		srv.installed = srv.linux
+	}
+	srv.linux, srv.rescue = nil, false
+}
+
+// writeLastLinux answers with the last image Robot installed. Its host keys change with every
+// installation.
+func writeLastLinux(w http.ResponseWriter, srv *Server) {
+	if srv.installed == nil {
+		api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "No installation found")
+		return
+	}
+	keys := []any{}
+	for _, typ := range []string{"RSA", "ECDSA", "ED25519"} {
+		var k hostKey
+		sum := sha256.Sum256(fmt.Appendf(nil, "%d/%d/%s", srv.Number, srv.installs, typ))
+		k.Key.Fingerprint, k.Key.Type, k.Key.Size = base64.RawStdEncoding.EncodeToString(sum[:]), typ, 256
+		keys = append(keys, k)
+	}
+	api.WriteJSON(w, http.StatusOK, envelope("linux", &linuxBoot{
+		ServerNumber: srv.Number, Dist: *srv.installed, Lang: "en", AuthorizedKey: []any{}, HostKey: keys,
+	}))
 }
 
 func writeLinux(w http.ResponseWriter, srv *Server) {

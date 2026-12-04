@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -42,7 +43,8 @@ func TestBootJobs(t *testing.T) {
 func TestResetsTakeTheBootJobs(t *testing.T) {
 	c := newClient(t, ax42, WithServers(Server{Number: 1}, Server{Number: 2, ResetTypes: []string{"man"}}))
 	ctx := t.Context()
-	if err := c.ArmLinux(ctx, 1, "Debian 13 base", storeKey(t, c)); err != nil {
+	keys := storeKey(t, c)
+	if err := c.ArmLinux(ctx, 1, "Debian 13 base", keys); err != nil {
 		t.Fatal(err)
 	}
 	if types, err := c.ResetTypes(ctx, 2); err != nil || !slices.Equal(types, []string{"man"}) {
@@ -51,10 +53,30 @@ func TestResetsTakeTheBootJobs(t *testing.T) {
 	if err := c.Reset(ctx, 2, client.ResetHardware); !client.IsAPIError(err) {
 		t.Errorf("Reset() of a type not offered = %v, want INVALID_INPUT", err)
 	}
+	if i, err := c.LastInstallation(ctx, 1); i != nil || err != nil {
+		t.Errorf("LastInstallation() before the reset = %+v, %v; want none", i, err)
+	}
 	if err := c.Reset(ctx, 1, client.ResetHardware); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.WaitBootTaken(ctx, 1, client.BootLinux); err != nil {
 		t.Errorf("WaitBootTaken() after the reset = %v", err)
+	}
+	first, err := c.LastInstallation(ctx, 1)
+	if err != nil || first == nil || first.Dist != "Debian 13 base" || len(first.HostKeys) != 3 {
+		t.Fatalf("LastInstallation() = %+v, %v", first, err)
+	}
+
+	if err := c.ArmLinux(ctx, 1, "Debian 13 base", keys); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reset(ctx, 1, client.ResetHardware); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WaitBootTaken(ctx, 1, client.BootLinux); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := c.LastInstallation(ctx, 1); err != nil || maps.Equal(again.HostKeys, first.HostKeys) {
+		t.Errorf("LastInstallation() after installing again = %+v, %v; want new host keys", again, err)
 	}
 }
