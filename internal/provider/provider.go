@@ -93,6 +93,7 @@ func (p *hrobotProvider) Configure(ctx context.Context, req provider.ConfigureRe
 func (p *hrobotProvider) Resources(context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewSSHKeyResource,
+		NewVSwitchResource,
 		NewServerResource,
 		NewAuctionServerResource,
 	}
@@ -101,6 +102,7 @@ func (p *hrobotProvider) Resources(context.Context) []func() resource.Resource {
 func (p *hrobotProvider) DataSources(context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewSSHKeyDataSource,
+		NewVSwitchDataSource,
 		NewSSHKeysDataSource,
 		NewServerDataSource,
 		NewServersDataSource,
