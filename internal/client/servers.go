@@ -97,8 +97,8 @@ func (c *Client) ServerCancellation(ctx context.Context, number int) (Cancellati
 func (c *Client) CancelServer(ctx context.Context, number int, date string, reserveLocation bool) error {
 	defer c.serverCache.drop()
 	form := url.Values{
-		"cancellation_date": {date},
-		"reserve_location":  {strconv.FormatBool(reserveLocation)},
+		formCancellationDate: {date},
+		"reserve_location":   {strconv.FormatBool(reserveLocation)},
 	}
 	return exec(ctx, c, http.MethodPost, serverPath(number)+"/cancellation", form)
 }
@@ -106,7 +106,7 @@ func (c *Client) CancelServer(ctx context.Context, number int, date string, rese
 // CancelIP cancels an IP address of a server at once, e.g. its main IPv4 address.
 func (c *Client) CancelIP(ctx context.Context, ip string) error {
 	defer c.serverCache.drop()
-	form := url.Values{"cancellation_date": {"now"}}
+	form := url.Values{formCancellationDate: {cancelNow}}
 	return exec(ctx, c, http.MethodPost, "/ip/"+url.PathEscape(ip)+"/cancellation", form)
 }
 

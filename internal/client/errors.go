@@ -70,6 +70,11 @@ func hasStatus(err error, status int) bool {
 	return errors.As(err, &apiErr) && apiErr.Status == status
 }
 
+func hasCode(err error, code string) bool {
+	var apiErr *Error
+	return errors.As(err, &apiErr) && apiErr.Code == code
+}
+
 func (e *Error) isRateLimit() bool {
 	return e.Code == codeRateLimitExceeded
 }

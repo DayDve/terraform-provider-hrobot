@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -28,6 +27,8 @@ type Server struct {
 	Subnets   []Subnet `json:"subnet"`
 	// ResetTypes the server offers; sw, hw and man when nil.
 	ResetTypes []string `json:"-"`
+	// VSwitchFails makes the server fail to join a vSwitch.
+	VSwitchFails bool `json:"-"`
 
 	cancellationDate *string
 	linux            *string // the image armed for the next boot
@@ -66,6 +67,8 @@ type servers struct {
 	orders        []*transaction
 	deliveryAfter int
 	keys          *keys // the keys an order may name
+	vswitches     []*vswitch
+	nextVSwitch   int // ID of the last vSwitch created
 }
 
 func registerServers(mux *http.ServeMux, o *options, k *keys) {
@@ -116,6 +119,7 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	mux.HandleFunc("GET /order/server_market/transaction", s.listOrders(true))
 	mux.HandleFunc("POST /order/server_market/transaction", s.marketOrder)
 	mux.HandleFunc("GET /order/server_market/transaction/{id}", s.getOrder(true))
+	s.registerVSwitches(mux)
 }
 
 func (s *servers) listServers(w http.ResponseWriter, _ *http.Request) {
@@ -144,6 +148,9 @@ type cancellation struct {
 
 // cancelNow is the cancellation date that cancels at once.
 const cancelNow = "now"
+
+// statusReady is the status of a delivered server, a completed order and a server in a vSwitch.
+const statusReady = "ready"
 
 // earliestCancellation is today: the fake has no minimum contract periods.
 func earliestCancellation() string {
@@ -189,11 +196,10 @@ func (s *servers) cancel(w http.ResponseWriter, r *http.Request) {
 
 // find returns the server of the request, or answers that there is none.
 func (s *servers) find(w http.ResponseWriter, r *http.Request) *Server {
-	number, _ := strconv.Atoi(r.PathValue("number")) // an integer, checked by the validator
-	i := slices.IndexFunc(s.list, func(x Server) bool { return x.Number == number })
-	if i < 0 {
+	number := atoi(r.PathValue("number")) // an integer, checked by the validator
+	srv := s.server(number)
+	if srv == nil {
 		api.WriteError(w, http.StatusNotFound, "SERVER_NOT_FOUND", fmt.Sprintf("Server with id %d not found", number))
-		return nil
 	}
-	return &s.list[i]
+	return srv
 }

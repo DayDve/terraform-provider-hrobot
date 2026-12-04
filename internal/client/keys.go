@@ -26,12 +26,12 @@ func (c *Client) SSHKey(ctx context.Context, fingerprint string) (SSHKey, error)
 
 // CreateSSHKey stores a public key under the given name.
 func (c *Client) CreateSSHKey(ctx context.Context, name, data string) (SSHKey, error) {
-	return call[SSHKey](ctx, c, http.MethodPost, "/key", url.Values{"name": {name}, "data": {data}}, "key")
+	return call[SSHKey](ctx, c, http.MethodPost, "/key", url.Values{formName: {name}, "data": {data}}, "key")
 }
 
 // RenameSSHKey changes the name of a key.
 func (c *Client) RenameSSHKey(ctx context.Context, fingerprint, name string) (SSHKey, error) {
-	return call[SSHKey](ctx, c, http.MethodPost, keyPath(fingerprint), url.Values{"name": {name}}, "key")
+	return call[SSHKey](ctx, c, http.MethodPost, keyPath(fingerprint), url.Values{formName: {name}}, "key")
 }
 
 // DeleteSSHKey deletes a key.

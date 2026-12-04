@@ -19,6 +19,13 @@ const (
 	maxBodySize    = 10 << 20
 )
 
+// Form fields and values that several endpoints share.
+const (
+	formName             = "name"
+	formCancellationDate = "cancellation_date"
+	cancelNow            = "now" // a cancellation date
+)
+
 // Config holds what is needed to talk to the Robot API.
 type Config struct {
 	Endpoint string

@@ -194,7 +194,7 @@ func (s *servers) deliver(t *transaction) {
 	srv.Number = s.next
 	s.next++
 	v6 := fmt.Sprintf("2001:db8:%x::", srv.Number)
-	srv.Status = "ready"
+	srv.Status = statusReady
 	srv.PaidUntil = time.Now().AddDate(0, 1, 0).Format(time.DateOnly)
 	srv.IPv6Net, srv.Subnets = v6, []Subnet{{IP: v6, Mask: "64"}}
 	if slices.Contains(t.Addons, "primary_ipv4") {
@@ -202,5 +202,5 @@ func (s *servers) deliver(t *transaction) {
 		srv.IPv4, srv.IPs = &ip, []string{ip}
 	}
 	s.list = append(s.list, srv) // numbers grow, so the list stays sorted
-	t.Status, t.ServerNumber, t.ServerIP = "ready", &srv.Number, srv.IPv4
+	t.Status, t.ServerNumber, t.ServerIP = statusReady, &srv.Number, srv.IPv4
 }

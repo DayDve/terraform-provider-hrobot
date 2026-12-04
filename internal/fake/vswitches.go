@@ -1,0 +1,205 @@
+package fake
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+
+	"github.com/DayDve/terraform-provider-hrobot/api"
+)
+
+type vswitchSummary struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	VLAN      int    `json:"vlan"`
+	Cancelled bool   `json:"cancelled"`
+}
+
+type vswitch struct {
+	vswitchSummary
+	Servers       []*vswitchServer `json:"server"`
+	Subnets       []any            `json:"subnet"`
+	CloudNetworks []any            `json:"cloud_network"`
+
+	locked bool // by the last write: the next one is refused
+}
+
+type vswitchServer struct {
+	IPv4    *string `json:"server_ip"`
+	IPv6Net string  `json:"server_ipv6_net"`
+	Number  int     `json:"server_number"`
+	Status  string  `json:"status"`
+
+	reads   int  // reads of the vSwitch left until the server has joined or left
+	leaving bool // whether it is leaving
+}
+
+func (s *servers) registerVSwitches(mux *http.ServeMux) {
+	mux.HandleFunc("GET /vswitch", s.listVSwitches)
+	mux.HandleFunc("POST /vswitch", s.createVSwitch)
+	mux.HandleFunc("GET /vswitch/{id}", s.vswitchRead(func(w http.ResponseWriter, _ *http.Request, v *vswitch) {
+		api.WriteJSON(w, http.StatusOK, v)
+	}))
+	mux.HandleFunc("POST /vswitch/{id}", s.vswitchWrite(updateVSwitch))
+	mux.HandleFunc("DELETE /vswitch/{id}", s.vswitchWrite(s.cancelVSwitch))
+	mux.HandleFunc("POST /vswitch/{id}/server", s.vswitchWrite(s.addVSwitchServers))
+	mux.HandleFunc("DELETE /vswitch/{id}/server", s.vswitchWrite(s.removeVSwitchServers))
+}
+
+func (s *servers) listVSwitches(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]vswitchSummary, len(s.vswitches))
+	for i, v := range s.vswitches {
+		list[i] = v.vswitchSummary
+	}
+	api.WriteJSON(w, http.StatusOK, list)
+}
+
+func (s *servers) createVSwitch(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vlan := atoi(r.PostFormValue("vlan")) // in range, checked by the validator
+	s.nextVSwitch++
+	v := &vswitch{
+		vswitchSummary: vswitchSummary{ID: s.nextVSwitch, Name: r.PostFormValue("name"), VLAN: vlan},
+		Servers:        []*vswitchServer{}, Subnets: []any{}, CloudNetworks: []any{},
+	}
+	s.vswitches = append(s.vswitches, v)
+	api.WriteJSON(w, http.StatusOK, v)
+}
+
+// vswitchRead serves a request for the vSwitch of the request, which advances its servers:
+// they join or leave on the configured read, and cancelled servers are gone.
+func (s *servers) vswitchRead(serve func(http.ResponseWriter, *http.Request, *vswitch)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		id := atoi(r.PathValue("id")) // an integer, checked by the validator
+		i := slices.IndexFunc(s.vswitches, func(v *vswitch) bool { return v.ID == id })
+		if i < 0 {
+			api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "vswitch not found")
+			return
+		}
+		v := s.vswitches[i]
+		v.Servers = slices.DeleteFunc(v.Servers, func(m *vswitchServer) bool {
+			srv := s.server(m.Number)
+			if m.reads > 0 && r.Method == http.MethodGet {
+				m.reads--
+				switch {
+				case m.reads > 0:
+				case srv != nil && srv.VSwitchFails:
+					m.Status = "failed"
+				default:
+					m.Status = statusReady
+				}
+			}
+			return srv == nil || (m.leaving && m.reads == 0)
+		})
+		serve(w, r, v)
+	}
+}
+
+// vswitchWrite is vswitchRead for a write with a form, refused while the last write locks
+// the vSwitch.
+func (s *servers) vswitchWrite(write func(http.ResponseWriter, url.Values, *vswitch) bool) http.HandlerFunc {
+	return s.vswitchRead(func(w http.ResponseWriter, r *http.Request, v *vswitch) {
+		if v.locked {
+			v.locked = false
+			api.WriteError(w, http.StatusConflict, "VSWITCH_IN_PROCESS",
+				"There is a update running, therefore the vswitch can not be updated")
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(body)) // checked by the validator; Go parses no DELETE forms
+		v.locked = write(w, form, v)
+	})
+}
+
+// updateVSwitch changes what the request sends of the name and the VLAN.
+func updateVSwitch(w http.ResponseWriter, form url.Values, v *vswitch) bool {
+	if form.Has("name") {
+		v.Name = form.Get("name")
+	}
+	if form.Has("vlan") {
+		v.VLAN = atoi(form.Get("vlan"))
+	}
+	w.WriteHeader(http.StatusCreated)
+	return true
+}
+
+// cancelVSwitch deletes a vSwitch cancelled now, and marks it cancelled otherwise.
+func (s *servers) cancelVSwitch(w http.ResponseWriter, form url.Values, v *vswitch) bool {
+	switch {
+	case v.Cancelled:
+		api.WriteError(w, http.StatusConflict, "CONFLICT", "The vSwitch is already cancelled")
+		return false
+	case form.Get("cancellation_date") == cancelNow:
+		s.vswitches = slices.DeleteFunc(s.vswitches, func(x *vswitch) bool { return x == v })
+	default:
+		v.Cancelled = true
+	}
+	return true
+}
+
+// addVSwitchServers starts connecting servers of the account; members stay as they are.
+func (s *servers) addVSwitchServers(w http.ResponseWriter, form url.Values, v *vswitch) bool {
+	numbers := form["server[]"]
+	for _, n := range numbers {
+		if s.server(atoi(n)) == nil {
+			api.WriteError(w, http.StatusNotFound, "SERVER_NOT_FOUND", "server \""+n+"\" not found")
+			return false
+		}
+	}
+	for _, n := range numbers {
+		if srv := s.server(atoi(n)); v.member(srv.Number) == nil {
+			v.Servers = append(v.Servers, &vswitchServer{
+				IPv4: srv.IPv4, IPv6Net: srv.IPv6Net, Number: srv.Number, Status: "processing", reads: s.deliveryAfter,
+			})
+		}
+	}
+	w.WriteHeader(http.StatusCreated)
+	return true
+}
+
+// removeVSwitchServers starts disconnecting members.
+func (s *servers) removeVSwitchServers(w http.ResponseWriter, form url.Values, v *vswitch) bool {
+	numbers := form["server[]"]
+	for _, n := range numbers {
+		if v.member(atoi(n)) == nil {
+			api.WriteError(w, http.StatusNotFound, "SERVER_NOT_FOUND", "server \""+n+"\" not found")
+			return false
+		}
+	}
+	for _, n := range numbers {
+		m := v.member(atoi(n))
+		m.Status, m.reads, m.leaving = "processing", s.deliveryAfter, true
+	}
+	w.WriteHeader(http.StatusCreated)
+	return true
+}
+
+func (v *vswitch) member(number int) *vswitchServer {
+	i := slices.IndexFunc(v.Servers, func(m *vswitchServer) bool { return m.Number == number })
+	if i < 0 {
+		return nil
+	}
+	return v.Servers[i]
+}
+
+// server returns the server with the given number, or nil.
+func (s *servers) server(number int) *Server {
+	i := slices.IndexFunc(s.list, func(x Server) bool { return x.Number == number })
+	if i < 0 {
+		return nil
+	}
+	return &s.list[i]
+}
+
+// atoi converts a number checked by the validator.
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
+}
