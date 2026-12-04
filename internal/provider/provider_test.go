@@ -60,11 +60,15 @@ func testAccBoth(t *testing.T, newCase func(t *testing.T, provider string) resou
 func testAccRobot(t *testing.T, newCase func(t *testing.T, provider string) resource.TestCase) {
 	t.Parallel()
 	// Credentials come from the environment, the provider block only routes through the proxy.
-	resource.Test(t, withProvider(newCase(t, fmt.Sprintf(`
+	tc := newCase(t, fmt.Sprintf(`
 provider "hrobot" {
   endpoint = %q
 }
-`, startProxy(t, robotEndpoint(t)))), os.Getenv))
+`, startProxy(t, robotEndpoint(t))))
+	if tc.ProtoV6ProviderFactories == nil { // polls as in production: Robot limits requests
+		tc.ProtoV6ProviderFactories = testProviders(os.Getenv, 0)
+	}
+	resource.Test(t, tc)
 }
 
 // skipUnlessRobot skips a test of the real API unless TF_ACC is set, and a test that
@@ -133,13 +137,15 @@ func allowAll(key string) string {
 // case brings its own.
 func withProvider(tc resource.TestCase, getenv func(string) string) resource.TestCase {
 	if tc.ProtoV6ProviderFactories == nil {
-		tc.ProtoV6ProviderFactories = testProviders(getenv)
+		tc.ProtoV6ProviderFactories = testProviders(getenv, time.Millisecond)
 	}
 	return tc
 }
 
-func testProviders(getenv func(string) string) map[string]func() (tfprotov6.ProviderServer, error) {
-	p := &hrobotProvider{version: "test", getenv: getenv, pollInterval: time.Millisecond}
+// testProviders returns the provider, reading the environment with getenv and polling at
+// the given interval (the default when zero).
+func testProviders(getenv func(string) string, poll time.Duration) map[string]func() (tfprotov6.ProviderServer, error) {
+	p := &hrobotProvider{version: "test", getenv: getenv, pollInterval: poll}
 	return map[string]func() (tfprotov6.ProviderServer, error){
 		"hrobot": providerserver.NewProtocol6WithError(p),
 	}

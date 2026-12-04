@@ -617,7 +617,7 @@ import {
 func TestAccServerSafetySwitches(t *testing.T) {
 	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
 		return resource.TestCase{
-			ProtoV6ProviderFactories: testProviders(func(string) string { return "" }),
+			ProtoV6ProviderFactories: testProviders(func(string) string { return "" }, time.Millisecond),
 			Steps: []resource.TestStep{
 				{
 					Config:      serverConfig(provider, `product_id = "AX42-1"`),
