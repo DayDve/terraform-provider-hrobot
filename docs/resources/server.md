@@ -25,7 +25,7 @@ resource "hrobot_server" "app" {
   location        = "FSN1"
   addons          = ["primary_ipv4"] # without it the server has no IPv4 address
   authorized_keys = [hrobot_ssh_key.me.fingerprint]
-  dist            = "Ubuntu 24.04 LTS base" # without it the server is delivered in the rescue system
+  dist            = "Ubuntu 24.04 LTS base" # installed after delivery; without it the server stays in the rescue system
   name            = "app"
 
   timeouts {

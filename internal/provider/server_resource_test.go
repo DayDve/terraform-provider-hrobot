@@ -47,13 +47,19 @@ removed {
 
 // serverConfig configures hrobot_server.app with body, ordered with a key of the account.
 func serverConfig(provider, body string) string {
+	return orderConfig(provider, "hrobot_server", body)
+}
+
+// orderConfig configures a server resource "app" of a type with body, ordered with a key of
+// the account.
+func orderConfig(provider, typ, body string) string {
 	return provider + `
 resource "hrobot_ssh_key" "order" {
   name       = "order"
   public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPD5TU1/lU9VE9aVGCmOOq2RMgODm/djEg5upjZ6nTL9"
 }
 
-resource "hrobot_server" "app" {
+resource "` + typ + `" "app" {
   authorized_keys = [hrobot_ssh_key.order.fingerprint]
   ` + body + `
 }
@@ -660,23 +666,29 @@ func TestAccServerTestOrder(t *testing.T) {
 			t.Fatal("no product is offered at any location")
 		}
 		p := products[i]
-		key, _ := testPublicKey(t, "")
-		k, err := c.CreateSSHKey(t.Context(), testName(), key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := c.DeleteSSHKey(context.WithoutCancel(t.Context()), k.Fingerprint); err != nil {
-				t.Error(err)
-			}
-		})
-		order := client.Order{ProductID: p.ID, Location: p.Locations[0], AuthorizedKeys: []string{k.Fingerprint}, Test: true}
-		for _, a := range p.Addons {
-			order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
-		}
-		tx, err := c.OrderServer(t.Context(), &order)
-		if err != nil || string(tx.Product.ID) != p.ID || tx.Status != client.TransactionCancelled {
-			t.Fatalf("test order %+v = %+v, %v", order, tx, err)
+		sendTestOrder(t, c, client.Order{ProductID: p.ID, Location: p.Locations[0]}, p.Addons)
+	})
+}
+
+// sendTestOrder sends a test order with every addon offered and a throwaway key.
+func sendTestOrder(t *testing.T, c *client.Client, order client.Order, addons []client.Addon) {
+	t.Helper()
+	key, _ := testPublicKey(t, "")
+	k, err := c.CreateSSHKey(t.Context(), testName(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := c.DeleteSSHKey(context.WithoutCancel(t.Context()), k.Fingerprint); err != nil {
+			t.Error(err)
 		}
 	})
+	order.AuthorizedKeys, order.Test = []string{k.Fingerprint}, true
+	for _, a := range addons {
+		order.Addons = append(order.Addons, slices.Repeat([]string{a.ID}, min(max(a.Min, 1), a.Max))...)
+	}
+	tx, err := c.OrderServer(t.Context(), &order)
+	if err != nil || string(tx.Product.ID) != order.ProductID || tx.Status != client.TransactionCancelled {
+		t.Fatalf("test order %+v = %+v, %v", order, tx, err)
+	}
 }
