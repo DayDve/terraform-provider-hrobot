@@ -10,6 +10,12 @@ import (
 	"github.com/DayDve/terraform-provider-hrobot/api"
 )
 
+// Statuses of a server in a vSwitch, besides statusReady.
+const (
+	statusProcessing = "processing"
+	statusFailed     = "failed"
+)
+
 type vswitchSummary struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
@@ -20,10 +26,32 @@ type vswitchSummary struct {
 type vswitch struct {
 	vswitchSummary
 	Servers       []*vswitchServer `json:"server"`
-	Subnets       []any            `json:"subnet"`
-	CloudNetworks []any            `json:"cloud_network"`
+	Subnets       []VSwitchNetwork `json:"subnet"`
+	CloudNetworks []VSwitchNetwork `json:"cloud_network"`
 
-	locked bool // by the last write: the next one is refused
+	locked bool // by the last change: the next one is refused
+}
+
+// VSwitch is a vSwitch the fake starts with, without servers.
+type VSwitch struct {
+	ID            int
+	Name          string
+	VLAN          int
+	Subnets       []VSwitchNetwork
+	CloudNetworks []VSwitchNetwork
+}
+
+// VSwitchNetwork is a subnet or a cloud network of a vSwitch; only a cloud network has an ID.
+type VSwitchNetwork struct {
+	ID      int    `json:"id,omitempty"`
+	IP      string `json:"ip"`
+	Mask    int    `json:"mask"`
+	Gateway string `json:"gateway"`
+}
+
+// WithVSwitches starts the fake with the given vSwitches.
+func WithVSwitches(vswitches ...VSwitch) Option {
+	return func(o *options) { o.vswitches = append(o.vswitches, vswitches...) }
 }
 
 type vswitchServer struct {
@@ -36,7 +64,14 @@ type vswitchServer struct {
 	leaving bool // whether it is leaving
 }
 
-func (s *servers) registerVSwitches(mux *http.ServeMux) {
+func (s *servers) registerVSwitches(mux *http.ServeMux, start []VSwitch) {
+	for _, v := range start {
+		s.vswitches = append(s.vswitches, &vswitch{
+			vswitchSummary: vswitchSummary{ID: v.ID, Name: v.Name, VLAN: v.VLAN},
+			Servers:        []*vswitchServer{}, Subnets: orEmpty(v.Subnets), CloudNetworks: orEmpty(v.CloudNetworks),
+		})
+		s.nextVSwitch = max(s.nextVSwitch, v.ID)
+	}
 	mux.HandleFunc("GET /vswitch", s.listVSwitches)
 	mux.HandleFunc("POST /vswitch", s.createVSwitch)
 	mux.HandleFunc("GET /vswitch/{id}", s.vswitchRead(func(w http.ResponseWriter, _ *http.Request, v *vswitch) {
@@ -65,7 +100,7 @@ func (s *servers) createVSwitch(w http.ResponseWriter, r *http.Request) {
 	s.nextVSwitch++
 	v := &vswitch{
 		vswitchSummary: vswitchSummary{ID: s.nextVSwitch, Name: r.PostFormValue("name"), VLAN: vlan},
-		Servers:        []*vswitchServer{}, Subnets: []any{}, CloudNetworks: []any{},
+		Servers:        []*vswitchServer{}, Subnets: []VSwitchNetwork{}, CloudNetworks: []VSwitchNetwork{},
 	}
 	s.vswitches = append(s.vswitches, v)
 	api.WriteJSON(w, http.StatusOK, v)
@@ -91,7 +126,7 @@ func (s *servers) vswitchRead(serve func(http.ResponseWriter, *http.Request, *vs
 				switch {
 				case m.reads > 0:
 				case srv != nil && srv.VSwitchFails:
-					m.Status = "failed"
+					m.Status = statusFailed
 				default:
 					m.Status = statusReady
 				}
@@ -144,7 +179,8 @@ func (s *servers) cancelVSwitch(w http.ResponseWriter, form url.Values, v *vswit
 	return true
 }
 
-// addVSwitchServers starts connecting servers of the account; members stay as they are.
+// addVSwitchServers starts connecting servers of the account, again if they failed or are
+// leaving; other members stay as they are.
 func (s *servers) addVSwitchServers(w http.ResponseWriter, form url.Values, v *vswitch) bool {
 	numbers := form["server[]"]
 	for _, n := range numbers {
@@ -154,10 +190,15 @@ func (s *servers) addVSwitchServers(w http.ResponseWriter, form url.Values, v *v
 		}
 	}
 	for _, n := range numbers {
-		if srv := s.server(atoi(n)); v.member(srv.Number) == nil {
+		srv := s.server(atoi(n))
+		m := v.member(srv.Number)
+		switch {
+		case m == nil:
 			v.Servers = append(v.Servers, &vswitchServer{
-				IPv4: srv.IPv4, IPv6Net: srv.IPv6Net, Number: srv.Number, Status: "processing", reads: s.deliveryAfter,
+				IPv4: srv.IPv4, IPv6Net: srv.IPv6Net, Number: srv.Number, Status: statusProcessing, reads: s.deliveryAfter,
 			})
+		case m.Status == statusFailed || m.leaving:
+			m.Status, m.reads, m.leaving = statusProcessing, s.deliveryAfter, false
 		}
 	}
 	w.WriteHeader(http.StatusCreated)
@@ -175,7 +216,7 @@ func (s *servers) removeVSwitchServers(w http.ResponseWriter, form url.Values, v
 	}
 	for _, n := range numbers {
 		m := v.member(atoi(n))
-		m.Status, m.reads, m.leaving = "processing", s.deliveryAfter, true
+		m.Status, m.reads, m.leaving = statusProcessing, s.deliveryAfter, true
 	}
 	w.WriteHeader(http.StatusCreated)
 	return true

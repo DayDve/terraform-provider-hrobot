@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
+	"github.com/DayDve/terraform-provider-hrobot/internal/client"
 	"github.com/DayDve/terraform-provider-hrobot/internal/fake"
 )
 
@@ -98,36 +99,62 @@ data "hrobot_vswitch" "by_id" {
 }
 
 func TestAccVSwitchServers(t *testing.T) {
+	t.Parallel()
+	endpoint := fake.Start(t, fake.WithServers(fake.Server{Number: 1}, fake.Server{Number: 2}, fake.Server{Number: 3, VSwitchFails: true}))
+	config := func(lines ...string) string { return vswitchConfig(fakeProvider(endpoint), "lan", 4000, lines...) }
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{
+			Config:            config(`servers = [1]`),
+			ConfigStateChecks: []statecheck.StateCheck{expectMembers(1)},
+		},
+		{
+			Config:            config(`servers = [2]`),
+			ConfigStateChecks: []statecheck.StateCheck{expectMembers(2)},
+		},
+		{ // a member cancelled outside Terraform is no member
+			PreConfig: func() {
+				robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
+				if err := robot.CancelServer(t.Context(), 2, "now", false); err != nil {
+					t.Fatal(err)
+				}
+			},
+			Config:             config(`servers = [2]`),
+			PlanOnly:           true,
+			ExpectNonEmptyPlan: true,
+		},
+		{
+			Config:      config(`servers = [1, 3]`),
+			ExpectError: regexp.MustCompile(`Robot did not connect server 3 to vSwitch 1`),
+		},
+		{ // the failed server is no member: the next plan connects it again
+			Config:           config(`servers = [1, 3]`),
+			ConfigPlanChecks: expectVSwitchAction(plancheck.ResourceActionUpdate),
+			ExpectError:      regexp.MustCompile(`Robot did not connect server 3`),
+		},
+		{
+			Config:      config(`servers = [null]`),
+			ExpectError: regexp.MustCompile(`Server not delivered`),
+		},
+		{
+			Config:            config(),
+			ConfigStateChecks: []statecheck.StateCheck{expectMembers()},
+		},
+	}}, allowAll))
+}
+
+// TestAccVSwitchOrderedServer connects a server ordered by the same apply, whose number is
+// unknown at plan time.
+func TestAccVSwitchOrderedServer(t *testing.T) {
 	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
-		config := func(lines ...string) string { return vswitchConfig(provider, "lan", 4000, lines...) }
 		return resource.TestCase{Steps: []resource.TestStep{
 			{
-				Config:            config(`servers = [1]`),
-				ConfigStateChecks: []statecheck.StateCheck{expectMembers(1)},
+				Config: vswitchConfig(serverConfig(provider, `product_id = "AX42-1"
+  location = "FSN1"`), "lan", 4000, `servers = [hrobot_server.app.server_number]`),
+				ConfigStateChecks: []statecheck.StateCheck{expectMembers(1000)},
 			},
-			{
-				Config:            config(`servers = [2]`),
-				ConfigStateChecks: []statecheck.StateCheck{expectMembers(2)},
-			},
-			{
-				Config:      config(`servers = [2, 3]`),
-				ExpectError: regexp.MustCompile(`Robot failed to connect server 3 to vSwitch 1`),
-			},
-			{ // the failed server is no member: the next plan connects it again
-				Config:           config(`servers = [2, 3]`),
-				ConfigPlanChecks: expectVSwitchAction(plancheck.ResourceActionUpdate),
-				ExpectError:      regexp.MustCompile(`Robot failed to connect server 3`),
-			},
-			{
-				Config:      config(`servers = [null]`),
-				ExpectError: regexp.MustCompile(`Server not delivered`),
-			},
-			{
-				Config:            config(),
-				ConfigStateChecks: []statecheck.StateCheck{expectMembers()},
-			},
+			{Config: provider + noServers},
 		}}
-	}, fake.WithServers(fake.Server{Number: 1}, fake.Server{Number: 2}, fake.Server{Number: 3, VSwitchFails: true}))
+	}, ax42Product)
 }
 
 func expectVSwitchAction(action plancheck.ResourceActionType) resource.ConfigPlanChecks {
@@ -169,6 +196,34 @@ func cancelLater(t *testing.T, endpoint string, id int) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("cancelling vSwitch %d: %s", id, resp.Status)
 	}
+}
+
+func TestAccVSwitchDataSourceNetworks(t *testing.T) {
+	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
+		network := func(attr string, i int, field string) tfjsonpath.Path {
+			return tfjsonpath.New(attr).AtSliceIndex(i).AtMapKey(field)
+		}
+		expect := func(path tfjsonpath.Path, value knownvalue.Check) statecheck.StateCheck {
+			return statecheck.ExpectKnownValue("data.hrobot_vswitch.lan", path, value)
+		}
+		return resource.TestCase{Steps: []resource.TestStep{{
+			Config: provider + `
+data "hrobot_vswitch" "lan" {
+  id = 7
+}
+`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				expect(network("subnets", 0, "mask"), knownvalue.Int64Exact(29)),
+				expect(network("subnets", 0, "gateway"), knownvalue.StringExact("192.0.2.1")),
+				expect(network("cloud_networks", 0, "id"), knownvalue.Int64Exact(3)),
+				expect(network("cloud_networks", 0, "ip"), knownvalue.StringExact("10.0.2.0")),
+			},
+		}}}
+	}, fake.WithVSwitches(fake.VSwitch{
+		ID: 7, Name: "lan", VLAN: 4000,
+		Subnets:       []fake.VSwitchNetwork{{IP: "192.0.2.0", Mask: 29, Gateway: "192.0.2.1"}},
+		CloudNetworks: []fake.VSwitchNetwork{{ID: 3, IP: "10.0.2.0", Mask: 24, Gateway: "10.0.2.1"}},
+	}))
 }
 
 func TestAccVSwitchDataSourceAmbiguousName(t *testing.T) {

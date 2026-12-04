@@ -65,6 +65,11 @@ func IsNotFound(err error) bool {
 	return hasStatus(err, http.StatusNotFound)
 }
 
+// IsAlreadyCancelled reports whether err refuses a cancellation of something cancelled before.
+func IsAlreadyCancelled(err error) bool {
+	return hasCode(err, "CONFLICT")
+}
+
 func hasStatus(err error, status int) bool {
 	var apiErr *Error
 	return errors.As(err, &apiErr) && apiErr.Status == status

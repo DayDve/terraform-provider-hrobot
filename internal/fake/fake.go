@@ -27,6 +27,7 @@ type options struct {
 	servers       []Server
 	products      []Product
 	lots          []AuctionLot
+	vswitches     []VSwitch
 	deliveryAfter int
 }
 

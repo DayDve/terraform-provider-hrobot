@@ -56,10 +56,11 @@ the docs differ from reality — consult it when writing the spec.
 - `503` during maintenance.
 - vSwitch server status is `processing` in reality (the docs say `in process`).
 - vSwitches, checked on a test account (2026-12-05), differ from the docs: creating answers
-  `200`, updating `201` with no body, either of `name` and `vlan` may be sent alone. Every
-  write locks the vSwitch for about 15 seconds, visible only as `409 VSWITCH_IN_PROCESS` to
-  the next write. `vlan` is checked against 4000–4091 only: two vSwitches may share one.
-  Cancelled `now`, a vSwitch is gone at once (`404`).
+  `200`, updating `201` with no body, either of `name` and `vlan` may be sent alone. A change
+  of name or VLAN locks the vSwitch for about 15 seconds, visible only as
+  `409 VSWITCH_IN_PROCESS` to the next write; creating does not. `vlan` is checked against
+  4000–4091 only: two vSwitches may share one. Cancelled `now`, a vSwitch is gone at once
+  (`404`).
 - Servers are addressed by **server number**; addressing by IP is deprecated.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
@@ -501,17 +502,21 @@ resource "hrobot_vswitch" "lan" {
   reconfigured, but loses nothing: it is applied in place without a safety switch. Robot
   checks the uniqueness of VLANs only where it matters, for a server in two vSwitches
   (`VSWITCH_VLAN_NOT_UNIQUE`); the plan does not.
+- An update sends only what changed of `name` and `vlan`; subnets, cloud networks and
+  `cancelled` are left to the next read.
 - Servers join and leave with one request each, then apply polls `GET /vswitch/{id}` until no
-  server is `processing`, within the create or update timeout. A server Robot reports as
-  `failed` fails the apply; the state keeps the membership Robot reports.
+  server is `processing`, within the create or update timeout. A planned server Robot has not
+  connected then (`failed`, or gone) fails the apply; the state keeps the membership Robot
+  reports, or, if it cannot be read, the one before.
 - A read counts a `ready` or `processing` server as a member; a `failed` one, or one gone from
   the vSwitch (e.g. cancelled), is not, so the next plan adds it again.
 - A server number unknown at plan time is fine; a null one (a server ordered but not delivered
   yet) fails the plan with that explanation.
 - A write refused with `VSWITCH_IN_PROCESS` is repeated after the poll interval until the
-  timeout: Robot locks the vSwitch after every write, including the one before.
+  timeout.
 - Destroy cancels the vSwitch `now`: it is free, a later date is of no use. A vSwitch
-  cancelled outside Terraform (at a later date) is kept in state with a warning.
+  cancelled outside Terraform (at a later date) is kept in state with a warning; destroying it
+  leaves it to Robot, with a warning too.
 - If creating fails without an answer from the API, the error says so: names and VLANs are
   not unique, so the vSwitch cannot be told apart from others, and is to be imported if it
   was created.

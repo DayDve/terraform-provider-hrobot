@@ -119,7 +119,7 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	mux.HandleFunc("GET /order/server_market/transaction", s.listOrders(true))
 	mux.HandleFunc("POST /order/server_market/transaction", s.marketOrder)
 	mux.HandleFunc("GET /order/server_market/transaction/{id}", s.getOrder(true))
-	s.registerVSwitches(mux)
+	s.registerVSwitches(mux, o.vswitches)
 }
 
 func (s *servers) listServers(w http.ResponseWriter, _ *http.Request) {

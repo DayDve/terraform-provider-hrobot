@@ -5,9 +5,11 @@ import (
 	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/datasourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/DayDve/terraform-provider-hrobot/internal/client"
@@ -36,6 +38,7 @@ func (d *vswitchDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 				MarkdownDescription: "ID of the vSwitch.",
 				Optional:            true,
 				Computed:            true,
+				Validators:          []validator.Int64{int64validator.AtLeast(1)},
 			},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "Name of the vSwitch. Looking a vSwitch up by name requires the name to be unique.",

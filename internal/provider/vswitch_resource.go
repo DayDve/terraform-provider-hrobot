@@ -233,8 +233,9 @@ func (r *vswitchResource) Create(ctx context.Context, req resource.CreateRequest
 		resp.Diagnostics.AddError("Failed to create vSwitch", detail)
 		return
 	}
-	resp.Diagnostics.Append(r.setServers(ctx, &plan, v.ID, nil)...)
-	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	state := vswitchResourceModel{vswitchModel: vswitchFromAPI(ctx, &v, &resp.Diagnostics), Timeouts: plan.Timeouts}
+	r.setServers(ctx, &state, plan.Servers, &resp.Diagnostics)
+	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
 func (r *vswitchResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -267,50 +268,61 @@ func (r *vswitchResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	id := int(state.ID.ValueInt64())
-	if !plan.Name.Equal(state.Name) || !plan.VLAN.Equal(state.VLAN) {
-		if err := r.client.UpdateVSwitch(ctx, id, plan.Name.ValueString(), int(plan.VLAN.ValueInt64())); err != nil {
+	var name *string
+	var vlan *int
+	if !plan.Name.Equal(state.Name) {
+		name = plan.Name.ValueStringPointer()
+	}
+	if !plan.VLAN.Equal(state.VLAN) {
+		vlan = new(int(plan.VLAN.ValueInt64()))
+	}
+	if name != nil || vlan != nil {
+		if err := r.client.UpdateVSwitch(ctx, int(state.ID.ValueInt64()), name, vlan); err != nil {
 			resp.Diagnostics.AddError("Failed to update vSwitch", err.Error())
 			resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 			return
 		}
 	}
-	var members []int64
-	resp.Diagnostics.Append(state.Servers.ElementsAs(ctx, &members, false)...)
-	resp.Diagnostics.Append(r.setServers(ctx, &plan, id, members)...)
-	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	// What else Robot reports is left to the next read: the plan has the state's.
+	state.Name, state.VLAN, state.Timeouts = plan.Name, plan.VLAN, plan.Timeouts
+	r.setServers(ctx, &state, plan.Servers, &resp.Diagnostics)
+	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-// setServers connects and disconnects servers so that the planned ones are the members,
-// waits for Robot, and takes into plan the vSwitch as Robot reports it then.
-func (r *vswitchResource) setServers(ctx context.Context, plan *vswitchResourceModel, id int, members []int64) diag.Diagnostics {
-	var diags diag.Diagnostics
-	var want []int64
-	diags.Append(plan.Servers.ElementsAs(ctx, &want, false)...)
+// setServers connects and disconnects servers of a vSwitch so that want are its members,
+// waits for Robot, and sets the members in state to those Robot reports then. It fails for
+// a server Robot did not connect.
+func (r *vswitchResource) setServers(ctx context.Context, state *vswitchResourceModel, want types.Set, diags *diag.Diagnostics) {
+	var have, wanted []int64
+	diags.Append(state.Servers.ElementsAs(ctx, &have, false)...)
+	diags.Append(want.ElementsAs(ctx, &wanted, false)...)
+	gone, added := missing(have, wanted), missing(wanted, have)
+	if diags.HasError() || len(gone)+len(added) == 0 {
+		return
+	}
+	id := int(state.ID.ValueInt64())
 	var err error
-	if gone := missing(members, want); len(gone) > 0 {
+	if len(gone) > 0 {
 		err = r.client.RemoveVSwitchServers(ctx, id, gone)
 	}
-	if added := missing(want, members); len(added) > 0 && err == nil {
+	if len(added) > 0 && err == nil {
 		err = r.client.AddVSwitchServers(ctx, id, added)
 	}
 	if err != nil {
 		diags.AddError("Failed to change the servers of the vSwitch", err.Error())
 	}
 	v, err := r.client.WaitVSwitch(ctx, id)
-	if err != nil {
-		plan.ID = types.Int64Value(int64(id))
+	if err != nil { // the state keeps the members it had: the next read finds out
 		diags.AddError("Failed to read vSwitch", err.Error())
-		return diags
+		return
 	}
-	plan.vswitchModel = vswitchFromAPI(ctx, &v, &diags)
-	for _, s := range v.Servers {
-		if s.Status == client.VSwitchServerFailed && slices.Contains(want, int64(s.Number)) {
-			diags.AddError("Server not connected", fmt.Sprintf("Robot failed to connect server %d to vSwitch %d. "+
-				"The next apply tries again.", s.Number, id))
-		}
+	state.Servers = vswitchFromAPI(ctx, &v, diags).Servers
+	var members []int64
+	diags.Append(state.Servers.ElementsAs(ctx, &members, false)...)
+	for _, n := range missing(wanted, members) {
+		diags.AddError("Server not connected", fmt.Sprintf("Robot did not connect server %d to vSwitch %d. "+
+			"The next apply tries again.", n, id))
 	}
-	return diags
 }
 
 // missing returns the numbers of want that are not in have, as server numbers.
@@ -332,14 +344,13 @@ func (r *vswitchResource) Delete(ctx context.Context, req resource.DeleteRequest
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if state.Cancelled.ValueBool() {
-		resp.Diagnostics.AddWarning("vSwitch already cancelled", fmt.Sprintf("vSwitch %d is cancelled at a later "+
-			"date: Robot deletes it then.", state.ID.ValueInt64()))
-		return
-	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := r.client.CancelVSwitch(ctx, int(state.ID.ValueInt64())); err != nil && !client.IsNotFound(err) {
+	switch err := r.client.CancelVSwitch(ctx, int(state.ID.ValueInt64())); {
+	case client.IsAlreadyCancelled(err):
+		resp.Diagnostics.AddWarning("vSwitch already cancelled", fmt.Sprintf("vSwitch %d is cancelled at a later "+
+			"date: Robot deletes it then.", state.ID.ValueInt64()))
+	case err != nil && !client.IsNotFound(err):
 		resp.Diagnostics.AddError("Failed to cancel vSwitch", err.Error())
 	}
 }

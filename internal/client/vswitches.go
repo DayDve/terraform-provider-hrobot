@@ -16,7 +16,10 @@ const (
 	VSwitchServerFailed     = "failed"
 )
 
-const codeVSwitchInProcess = "VSWITCH_IN_PROCESS"
+const (
+	codeVSwitchInProcess = "VSWITCH_IN_PROCESS"
+	formVLAN             = "vlan"
+)
 
 // VSwitch is a vSwitch. Listed, it comes without servers, subnets and cloud networks.
 type VSwitch struct {
@@ -55,12 +58,19 @@ func (c *Client) VSwitch(ctx context.Context, id int) (VSwitch, error) {
 
 // CreateVSwitch creates a vSwitch.
 func (c *Client) CreateVSwitch(ctx context.Context, name string, vlan int) (VSwitch, error) {
-	return call[VSwitch](ctx, c, http.MethodPost, "/vswitch", vswitchForm(name, vlan), "")
+	return call[VSwitch](ctx, c, http.MethodPost, "/vswitch", url.Values{formName: {name}, formVLAN: {strconv.Itoa(vlan)}}, "")
 }
 
-// UpdateVSwitch changes the name and the VLAN of a vSwitch.
-func (c *Client) UpdateVSwitch(ctx context.Context, id int, name string, vlan int) error {
-	return c.writeVSwitch(ctx, http.MethodPost, vswitchPath(id), vswitchForm(name, vlan))
+// UpdateVSwitch changes the name and the VLAN of a vSwitch; nil leaves either as it is.
+func (c *Client) UpdateVSwitch(ctx context.Context, id int, name *string, vlan *int) error {
+	form := url.Values{}
+	if name != nil {
+		form.Set(formName, *name)
+	}
+	if vlan != nil {
+		form.Set(formVLAN, strconv.Itoa(*vlan))
+	}
+	return c.writeVSwitch(ctx, http.MethodPost, vswitchPath(id), form)
 }
 
 // AddVSwitchServers starts connecting servers to a vSwitch; see WaitVSwitch.
@@ -73,7 +83,7 @@ func (c *Client) RemoveVSwitchServers(ctx context.Context, id int, numbers []int
 	return c.writeVSwitch(ctx, http.MethodDelete, vswitchPath(id)+"/server", serverForm(numbers))
 }
 
-// CancelVSwitch cancels a vSwitch at once: it is gone.
+// CancelVSwitch cancels a vSwitch at once: it is gone. See IsAlreadyCancelled.
 func (c *Client) CancelVSwitch(ctx context.Context, id int) error {
 	return c.writeVSwitch(ctx, http.MethodDelete, vswitchPath(id), url.Values{formCancellationDate: {cancelNow}})
 }
@@ -107,10 +117,6 @@ func (c *Client) writeVSwitch(ctx context.Context, method, path string, form url
 
 func vswitchPath(id int) string {
 	return "/vswitch/" + strconv.Itoa(id)
-}
-
-func vswitchForm(name string, vlan int) url.Values {
-	return url.Values{formName: {name}, "vlan": {strconv.Itoa(vlan)}}
 }
 
 func serverForm(numbers []int) url.Values {

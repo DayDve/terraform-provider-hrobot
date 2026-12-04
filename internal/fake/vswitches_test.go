@@ -16,11 +16,12 @@ func TestVSwitches(t *testing.T) {
 	if err != nil || v.ID == 0 || v.Name != "lan" || v.VLAN != 4000 || v.Servers == nil {
 		t.Fatalf("CreateVSwitch() = %+v, %v", v, err)
 	}
-	// Each write locks the vSwitch for the next one, which the client waits out.
-	if err := c.UpdateVSwitch(ctx, v.ID, "renamed", 4001); err != nil {
+	// Each change locks the vSwitch for the next one, which the client waits out.
+	name, vlan := "renamed", 4002
+	if err := c.UpdateVSwitch(ctx, v.ID, &name, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.UpdateVSwitch(ctx, v.ID, "renamed", 4002); err != nil {
+	if err := c.UpdateVSwitch(ctx, v.ID, nil, &vlan); err != nil {
 		t.Fatal(err)
 	}
 	all, err := c.VSwitches(ctx)
@@ -30,6 +31,9 @@ func TestVSwitches(t *testing.T) {
 	}
 	if err := c.CancelVSwitch(ctx, v.ID); err != nil {
 		t.Fatal(err)
+	}
+	if err := c.CancelVSwitch(ctx, v.ID); !client.IsNotFound(err) {
+		t.Errorf("CancelVSwitch() once cancelled: %v, want 404", err)
 	}
 	if _, err := c.VSwitch(ctx, v.ID); !client.IsNotFound(err) {
 		t.Errorf("VSwitch() once cancelled: %v, want 404", err)
@@ -57,6 +61,12 @@ func TestVSwitchServers(t *testing.T) {
 	if err != nil || len(v.Servers) != 2 || v.Servers[0] != want[0] || v.Servers[1] != want[1] {
 		t.Fatalf("WaitVSwitch() = %+v, %v; want %+v", v.Servers, err, want)
 	}
+	if err := c.AddVSwitchServers(ctx, v.ID, []int{2}); err != nil { // tried again
+		t.Fatal(err)
+	}
+	if v, err = c.VSwitch(ctx, v.ID); err != nil || v.Servers[1].Status != client.VSwitchServerProcessing {
+		t.Fatalf("VSwitch() after adding a failed server again = %+v, %v; want it processing", v.Servers, err)
+	}
 	if err := c.RemoveVSwitchServers(ctx, v.ID, []int{2}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +76,19 @@ func TestVSwitchServers(t *testing.T) {
 	if err := c.RemoveVSwitchServers(ctx, v.ID, []int{2}); !hasStatus(err, 404) {
 		t.Errorf("RemoveVSwitchServers(not a member) = %v, want 404", err)
 	}
-	if err := c.CancelServer(ctx, 1, "now", false); err != nil {
+}
+
+func TestVSwitchDropsCancelledServers(t *testing.T) {
+	ctx := t.Context()
+	c := newClient(t, WithServers(Server{Number: 1, IPv6Net: "2001:db8:1::"}))
+	v, err := c.CreateVSwitch(ctx, "lan", 4000)
+	if err == nil {
+		err = c.AddVSwitchServers(ctx, v.ID, []int{1})
+	}
+	if err == nil {
+		err = c.CancelServer(ctx, 1, "now", false)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if v, err = c.VSwitch(ctx, v.ID); err != nil || len(v.Servers) != 0 {

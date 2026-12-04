@@ -57,9 +57,20 @@ func TestVSwitchRequests(t *testing.T) {
 			want: want,
 		},
 		{
-			name:   "update",
-			call:   func(ctx context.Context, c *Client) (any, error) { return nil, c.UpdateVSwitch(ctx, 7, "lan", 4001) },
+			name: "update",
+			call: func(ctx context.Context, c *Client) (any, error) {
+				name, vlan := "lan", 4001
+				return nil, c.UpdateVSwitch(ctx, 7, &name, &vlan)
+			},
 			method: http.MethodPost, path: "/vswitch/7", form: "name=lan&vlan=4001",
+		},
+		{
+			name: "update vlan",
+			call: func(ctx context.Context, c *Client) (any, error) {
+				vlan := 4001
+				return nil, c.UpdateVSwitch(ctx, 7, nil, &vlan)
+			},
+			method: http.MethodPost, path: "/vswitch/7", form: "vlan=4001",
 		},
 		{
 			name: "add servers",
@@ -114,7 +125,8 @@ func TestVSwitchWriteWaitsForTheLock(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	})
 	c.pollInterval = time.Millisecond
-	if err := c.UpdateVSwitch(t.Context(), 7, "lan", 4000); err != nil || calls.Load() != 3 {
+	name := "lan"
+	if err := c.UpdateVSwitch(t.Context(), 7, &name, nil); err != nil || calls.Load() != 3 {
 		t.Errorf("UpdateVSwitch() = %v after %d calls, want success after 3", err, calls.Load())
 	}
 
