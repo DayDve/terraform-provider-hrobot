@@ -2,8 +2,6 @@ package provider
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/datasourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -79,27 +77,13 @@ func (d *sshKeyDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	resp.Diagnostics.Append(resp.State.Set(ctx, sshKeyFromAPI(key))...)
 }
 
-// findByName returns the only key with the given name: Robot does not keep names unique.
+// findByName returns the only key with the given name.
 func (d *sshKeyDataSource) findByName(ctx context.Context, name string) (client.SSHKey, error) {
 	keys, err := d.client.SSHKeys(ctx)
 	if err != nil {
 		return client.SSHKey{}, err
 	}
-	var found []string // fingerprints
-	var key client.SSHKey
-	for _, k := range keys {
-		if k.Name == name {
-			found = append(found, k.Fingerprint)
-			key = k
-		}
-	}
-	switch len(found) {
-	case 0:
-		return client.SSHKey{}, fmt.Errorf("no SSH key is named %q", name)
-	case 1:
-		return key, nil
-	default:
-		return client.SSHKey{}, fmt.Errorf("%d SSH keys are named %q (%s): look the key up by its fingerprint",
-			len(found), name, strings.Join(found, ", "))
-	}
+	return findNamed(lookup{"SSH key", "SSH keys", "fingerprint"}, keys, name, func(k *client.SSHKey) (string, string) {
+		return k.Name, k.Fingerprint
+	})
 }
