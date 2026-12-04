@@ -628,7 +628,8 @@ func TestAccServerOrderReads(t *testing.T) {
 }
 
 // TestAccServerReads checks the answers the resource relies on against the spec: the
-// cancellation state, reset types and boot jobs of the first server of the account.
+// cancellation state, reset types, boot jobs and last installation of the first server of
+// the account.
 func TestAccServerReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
@@ -646,6 +647,9 @@ func TestAccServerReads(t *testing.T) {
 			if err == nil {
 				_, err = c.BootArmed(t.Context(), n, job)
 			}
+		}
+		if err == nil {
+			_, err = c.LastInstallation(t.Context(), n)
 		}
 		if err != nil {
 			t.Fatal(err)
