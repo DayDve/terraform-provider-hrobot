@@ -62,6 +62,12 @@ the docs differ from reality — consult it when writing the spec.
   4000–4091 only: two vSwitches may share one. Cancelled `now`, a vSwitch is gone at once
   (`404`).
 - Servers are addressed by **server number**; addressing by IP is deprecated.
+- Firewalls, checked on an account with 91 servers (2026-12-07): every one was active, with
+  `whitelist_hos`, without `filter_ipv6`, and with rules named `Allow all` that accept anything
+  (two incoming, one outgoing): what Robot sets up, as the account has no templates. How Robot
+  echoes addresses and ports of rules (`1.2.3.4` or `1.2.3.4/32`), and whether a `POST` without
+  rules of a direction clears them, is not known: no server of either account has such rules,
+  and the test account has no servers. The docs answer `DELETE` with `rules: {}`.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
   the installed system, without a date. An image installed with the order, or by `installimage`
@@ -524,6 +530,44 @@ resource "hrobot_vswitch" "lan" {
   same name are an error).
 - Safe for the real API: the scenario runs there too, without servers (the test account has
   none).
+
+## Firewall: `hrobot_firewall`
+
+```hcl
+resource "hrobot_firewall" "app" {
+  server_number    = hrobot_server.app.server_number   # replace
+  status           = "active"                          # or disabled
+  filter_ipv6      = false
+  hetzner_services = true                              # whitelist_hos
+
+  input = [
+    { name = "ssh", ip_version = "ipv4", src_ip = "203.0.113.0/24", protocol = "tcp", dst_port = "22", action = "accept" },
+  ]
+  output = [{ name = "all", action = "accept" }]
+}
+```
+
+- The firewall of a server always exists: the resource manages its configuration.
+  `status` defaults to `active`, `filter_ipv6` to false, `hetzner_services` to true (as Robot
+  sets them up), `input` and `output` to no rules. Rules apply top down, at most 10 per
+  direction; only `action` is required.
+- The plan fails what Robot refuses or ignores: addresses without `ip_version = "ipv4"`, a
+  protocol without `ip_version`, `icmp` for IPv6 (ICMPv6 always passes), `tcp_flags` without
+  `tcp`, malformed addresses, ports and flags.
+- Apply sends the whole configuration in one `POST`, then polls `GET /firewall/{n}` until the
+  status is no longer `in process`, within the timeout; `FIREWALL_IN_PROCESS` is repeated as
+  for vSwitches.
+- Create replaces a configuration that filters nothing: no rules, or only rules that accept
+  anything, and no `filter_ipv6`. Anything else was set up outside Terraform: create fails with
+  an import hint, so that destroy never clears what Terraform did not set.
+- Reads compare addresses as prefixes (`1.2.3.4` is `1.2.3.4/32`) and keep the configured
+  form; an empty rule name is null.
+- Destroy clears the configuration (`DELETE`): the server is no longer filtered. A server that
+  is gone takes its firewall out of state.
+- Import by server number. Templates (`template_id`) are not supported: Robot copies a template
+  into the rules and forgets it. `port` and `server_ip` are not exposed.
+- Tested against the fake only; the read-only run checks the firewall of a real server against
+  the spec.
 
 ## Backlog (after the core is done)
 
