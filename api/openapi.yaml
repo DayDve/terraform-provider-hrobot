@@ -88,11 +88,7 @@ paths:
           $ref: "#/components/responses/Error"
   /ip/{ip}/cancellation:
     parameters:
-      - name: ip
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/IP"
     post:
       summary: Cancel an IP address
       requestBody:
@@ -687,6 +683,63 @@ paths:
         default:
           description: 404 FIREWALL_NOT_AVAILABLE, 409 FIREWALL_IN_PROCESS, ...
           $ref: "#/components/responses/Error"
+  /rdns:
+    get:
+      summary: List the reverse DNS entries of the account
+      description: 500 requests per hour.
+      responses:
+        "200":
+          description: The entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RDNSEnvelope"
+        default:
+          description: 404 NOT_FOUND (no entry), ...
+          $ref: "#/components/responses/Error"
+  /rdns/{ip}:
+    parameters:
+      - $ref: "#/components/parameters/IP"
+    get:
+      summary: Get the reverse DNS entry of an address
+      responses:
+        "200":
+          $ref: "#/components/responses/RDNS"
+        default:
+          description: 404 IP_NOT_FOUND, 404 RDNS_NOT_FOUND, ...
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create or update the reverse DNS entry of an address
+      description: PUT creates only, failing with 409 RDNS_ALREADY_EXISTS; the client does not use it.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [ptr]
+              properties:
+                ptr:
+                  type: string
+                  minLength: 1
+      responses:
+        "200":
+          $ref: "#/components/responses/RDNS"
+        "201":
+          $ref: "#/components/responses/RDNS"
+        default:
+          description: 400 INVALID_INPUT, 404 IP_NOT_FOUND, 500 RDNS_CREATE_FAILED, 500 RDNS_UPDATE_FAILED, ...
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Delete the reverse DNS entry of an address
+      responses:
+        "200":
+          description: Deleted; the body is empty.
+        default:
+          description: 404 IP_NOT_FOUND, 500 RDNS_DELETE_FAILED, ...
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     basicAuth:
@@ -699,6 +752,12 @@ components:
       required: true
       schema:
         type: integer
+    IP:
+      name: ip
+      in: path
+      required: true
+      schema:
+        type: string
     VSwitchID:
       name: vswitch-id
       in: path
@@ -751,6 +810,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/KeyEnvelope"
+    RDNS:
+      description: The reverse DNS entry.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RDNSEnvelope"
     Firewall:
       description: The firewall configuration.
       content:
@@ -1145,6 +1210,19 @@ components:
             created_at:
               description: e.g. 2021-12-31 23:59:59.
               type: string
+    RDNSEnvelope:
+      type: object
+      required: [rdns]
+      properties:
+        rdns:
+          type: object
+          required: [ip, ptr]
+          properties:
+            ip:
+              type: string
+            ptr:
+              description: Seen empty once.
+              type: [string, "null"]
     FirewallEnvelope:
       type: object
       required: [firewall]
