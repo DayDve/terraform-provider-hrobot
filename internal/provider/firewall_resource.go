@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/DayDve/terraform-provider-hrobot/internal/client"
@@ -131,7 +132,7 @@ func (r *firewallResource) Create(ctx context.Context, req resource.CreateReques
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	number := plan.ServerNumber.ValueInt64()
-	current, err := r.client.Firewall(ctx, int(number))
+	current, err := r.client.WaitFirewall(ctx, int(number))
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read firewall", err.Error())
 		return
@@ -142,9 +143,7 @@ func (r *firewallResource) Create(ctx context.Context, req resource.CreateReques
 			number))
 		return
 	}
-	if r.apply(ctx, &plan, &resp.Diagnostics) {
-		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-	}
+	r.apply(ctx, &plan, &resp.State, &resp.Diagnostics)
 }
 
 func (r *firewallResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -153,7 +152,7 @@ func (r *firewallResource) Read(ctx context.Context, req resource.ReadRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	fw, err := r.client.Firewall(ctx, int(state.ServerNumber.ValueInt64()))
+	fw, err := r.client.WaitFirewall(ctx, int(state.ServerNumber.ValueInt64()))
 	switch {
 	case client.IsNotFound(err): // the server is gone
 		resp.State.RemoveResource(ctx)
@@ -162,9 +161,7 @@ func (r *firewallResource) Read(ctx context.Context, req resource.ReadRequest, r
 		resp.Diagnostics.AddError("Failed to read firewall", err.Error())
 		return
 	}
-	if fw.Status != client.FirewallInProcess { // a change in process is the one in state
-		state.Status = types.StringValue(fw.Status)
-	}
+	state.Status = types.StringValue(fw.Status)
 	state.FilterIPv6, state.HetznerServices = types.BoolValue(fw.FilterIPv6), types.BoolValue(fw.HetznerServices)
 	state.Input = rulesFromAPI(ctx, fw.Rules.Input, state.Input, &resp.Diagnostics)
 	state.Output = rulesFromAPI(ctx, fw.Rules.Output, state.Output, &resp.Diagnostics)
@@ -181,21 +178,18 @@ func (r *firewallResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if r.apply(ctx, &plan, &resp.Diagnostics) {
-		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-	} else { // the next read finds out what Robot has
-		resp.State.Raw = req.State.Raw
-	}
+	r.apply(ctx, &plan, &resp.State, &resp.Diagnostics)
 }
 
 // apply sends the planned configuration and waits until Robot has applied it. The state
-// takes the plan: how Robot echoes addresses and ports is left to the next read.
-func (r *firewallResource) apply(ctx context.Context, plan *firewallModel, diags *diag.Diagnostics) bool {
+// takes the plan once Robot accepts it, also when waiting fails: Robot applies it anyway.
+// How Robot echoes addresses and ports is left to the next read.
+func (r *firewallResource) apply(ctx context.Context, plan *firewallModel, state *tfsdk.State, diags *diag.Diagnostics) {
 	var input, output []firewallRule
 	diags.Append(plan.Input.ElementsAs(ctx, &input, false)...)
 	diags.Append(plan.Output.ElementsAs(ctx, &output, false)...)
 	if diags.HasError() {
-		return false
+		return
 	}
 	number := int(plan.ServerNumber.ValueInt64())
 	err := r.client.SetFirewall(ctx, number, &client.Firewall{
@@ -204,14 +198,14 @@ func (r *firewallResource) apply(ctx context.Context, plan *firewallModel, diags
 		HetznerServices: plan.HetznerServices.ValueBool(),
 		Rules:           client.FirewallRules{Input: firewallRulesToAPI(input), Output: firewallRulesToAPI(output)},
 	})
-	if err == nil {
-		_, err = r.client.WaitFirewall(ctx, number)
-	}
 	if err != nil {
 		diags.AddError("Failed to apply firewall", err.Error())
-		return false
+		return
 	}
-	return true
+	diags.Append(state.Set(ctx, plan)...)
+	if _, err := r.client.WaitFirewall(ctx, number); err != nil {
+		diags.AddError("Failed to apply firewall", err.Error())
+	}
 }
 
 func (r *firewallResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -225,13 +219,28 @@ func (r *firewallResource) Delete(ctx context.Context, req resource.DeleteReques
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	number := int(state.ServerNumber.ValueInt64())
-	err := r.client.ClearFirewall(ctx, number)
-	if err == nil {
-		_, err = r.client.WaitFirewall(ctx, number)
-	}
-	if err != nil && !client.IsNotFound(err) {
+	if err := r.clear(ctx, number); err != nil && !client.IsNotFound(err) {
 		resp.Diagnostics.AddError("Failed to clear firewall", err.Error())
 	}
+}
+
+// clear clears the configuration of a firewall, and disables it if Robot leaves it active:
+// with no rule, it would discard everything.
+func (r *firewallResource) clear(ctx context.Context, number int) error {
+	err := r.client.ClearFirewall(ctx, number)
+	if err != nil {
+		return err
+	}
+	fw, err := r.client.WaitFirewall(ctx, number)
+	if err != nil || fw.Status != client.FirewallActive {
+		return err
+	}
+	fw.Status = client.FirewallDisabled
+	if err := r.client.SetFirewall(ctx, number, &fw); err != nil {
+		return err
+	}
+	_, err = r.client.WaitFirewall(ctx, number)
+	return err
 }
 
 func (r *firewallResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

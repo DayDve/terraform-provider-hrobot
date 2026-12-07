@@ -23,11 +23,13 @@ func TestFilters(t *testing.T) {
 		fw   client.Firewall
 		want bool
 	}{
-		{"none", client.Firewall{}, false},
-		{"accept all", client.Firewall{Rules: client.FirewallRules{Input: []client.FirewallRule{all, all}, Output: []client.FirewallRule{all}}}, false},
+		{"disabled", client.Firewall{Status: client.FirewallDisabled}, false},
+		{"active without rules", client.Firewall{Status: client.FirewallActive}, true},
+		{"active without output rules", client.Firewall{Status: client.FirewallActive, Rules: client.FirewallRules{Input: []client.FirewallRule{all}}}, true},
+		{"accept all", client.Firewall{Status: client.FirewallActive, Rules: client.FirewallRules{Input: []client.FirewallRule{all, all}, Output: []client.FirewallRule{all}}}, false},
 		{"ipv6", client.Firewall{FilterIPv6: true}, true},
 		{"discard", client.Firewall{Rules: client.FirewallRules{Output: []client.FirewallRule{{Action: "discard"}}}}, true},
-		{"port", client.Firewall{Rules: client.FirewallRules{Input: []client.FirewallRule{{DstPort: "22", Action: "accept"}}}}, true},
+		{"disabled port", client.Firewall{Status: client.FirewallDisabled, Rules: client.FirewallRules{Input: []client.FirewallRule{{DstPort: "22", Action: "accept"}}}}, true},
 	} {
 		if got := filters(&tt.fw); got != tt.want {
 			t.Errorf("filters(%s) = %v, want %v", tt.name, got, tt.want)

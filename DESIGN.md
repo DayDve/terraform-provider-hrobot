@@ -553,17 +553,21 @@ resource "hrobot_firewall" "app" {
   direction; only `action` is required.
 - The plan fails what Robot refuses or ignores: addresses without `ip_version = "ipv4"`, a
   protocol without `ip_version`, `icmp` for IPv6 (ICMPv6 always passes), `tcp_flags` without
-  `tcp`, malformed addresses, ports and flags.
+  `tcp`, ports with a protocol other than `tcp` or `udp`, malformed addresses, ports and flags.
 - Apply sends the whole configuration in one `POST`, then polls `GET /firewall/{n}` until the
   status is no longer `in process`, within the timeout; `FIREWALL_IN_PROCESS` is repeated as
-  for vSwitches.
-- Create replaces a configuration that filters nothing: no rules, or only rules that accept
-  anything, and no `filter_ipv6`. Anything else was set up outside Terraform: create fails with
-  an import hint, so that destroy never clears what Terraform did not set.
+  for vSwitches. Once Robot accepts the configuration, the state takes the plan, also when
+  waiting fails: Robot applies it anyway (a create is then tainted). How Robot echoes
+  addresses and ports is left to the next read. Reads, too, wait out a change in process.
+- Create replaces a configuration that filters nothing: only rules that accept anything (or no
+  rules at all while disabled: an active firewall discards a direction without rules), and no
+  `filter_ipv6`. Anything else was set up outside Terraform: create fails with an import hint,
+  so that destroy never clears what Terraform did not set.
 - Reads compare addresses as prefixes (`1.2.3.4` is `1.2.3.4/32`) and keep the configured
   form; an empty rule name is null.
-- Destroy clears the configuration (`DELETE`): the server is no longer filtered. A server that
-  is gone takes its firewall out of state.
+- Destroy clears the configuration (`DELETE`): the server is no longer filtered. The docs do not
+  say which status Robot leaves; if it stays active, destroy disables it, as it would discard
+  everything without rules. A server that is gone takes its firewall out of state.
 - Import by server number. Templates (`template_id`) are not supported: Robot copies a template
   into the rules and forgets it. `port` and `server_ip` are not exposed.
 - Tested against the fake only; the read-only run checks the firewall of a real server against

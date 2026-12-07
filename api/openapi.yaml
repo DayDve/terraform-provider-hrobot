@@ -1195,7 +1195,7 @@ components:
         src_ip:
           type: [string, "null"]
         dst_port:
-          description: A port or a range, e.g. 32768-65535.
+          description: A port, a range or a comma-separated list of them, e.g. 32768-65535.
           type: [string, "null"]
         src_port:
           type: [string, "null"]

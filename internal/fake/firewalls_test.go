@@ -32,8 +32,8 @@ func TestFirewalls(t *testing.T) {
 	if err := c.ClearFirewall(ctx, 1); err != nil { // waits until the change is applied
 		t.Fatal(err)
 	}
-	if fw, err := c.WaitFirewall(ctx, 1); err != nil || fw.Status != client.FirewallDisabled || fw.Rules.Input != nil {
-		t.Errorf("WaitFirewall() once cleared = %+v, %v; want it disabled without rules", fw, err)
+	if fw, err := c.WaitFirewall(ctx, 1); err != nil || fw.Status != client.FirewallActive || fw.Rules.Input != nil {
+		t.Errorf("WaitFirewall() once cleared = %+v, %v; want it still active, without rules", fw, err)
 	}
 
 	want.Status = client.FirewallDisabled

@@ -101,6 +101,28 @@ import {
 	}}))
 }
 
+// TestAccFirewallServerGone checks that a firewall leaves the state with its server, and that
+// destroying it then succeeds.
+func TestAccFirewallServerGone(t *testing.T) {
+	t.Parallel()
+	endpoint := fake.Start(t, fake.WithServers(fake.Server{Number: 1}))
+	provider := fakeProvider(endpoint)
+	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
+		{Config: firewallConfig(provider, "")},
+		{
+			PreConfig: func() {
+				robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
+				if err := robot.CancelServer(t.Context(), 1, "now", false); err != nil {
+					t.Fatal(err)
+				}
+			},
+			Config:             firewallConfig(provider, ""),
+			PlanOnly:           true,
+			ExpectNonEmptyPlan: true,
+		},
+	}}, allowAll))
+}
+
 func TestAccFirewallRuleLimits(t *testing.T) {
 	testAccFake(t, func(_ *testing.T, provider string) resource.TestCase {
 		step := func(rule, want string) resource.TestStep {
@@ -119,6 +141,7 @@ func TestAccFirewallRuleLimits(t *testing.T) {
 			step(`{ ip_version = "ipv4", protocol = "udp", tcp_flags = "syn", action = "accept" }`, `TCP flags without TCP`),
 			step(`{ ip_version = "ipv4", protocol = "tcp", tcp_flags = "syn+ack", action = "accept" }`, `TCP flags combined`),
 			step(`{ dst_port = "80-", action = "accept" }`, `ports or port ranges`),
+			step(`{ ip_version = "ipv4", protocol = "icmp", dst_port = "80", action = "accept" }`, `Port without TCP or UDP`),
 			{
 				Config:      firewallConfig(provider, `input = [`+repeat(`{ action = "accept" },`, 11)+`]`),
 				PlanOnly:    true,

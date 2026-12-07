@@ -68,8 +68,10 @@ func (s *servers) registerFirewalls(mux *http.ServeMux) {
 			Output:          formRules(r, "output"),
 		}
 	}))
+	// What status Robot leaves is not documented: the fake keeps it, the worse case, as an
+	// active firewall without rules discards everything.
 	mux.HandleFunc("DELETE /firewall/{number}", s.firewallWrite(func(_ *http.Request, fw *Firewall) {
-		*fw = Firewall{Status: "disabled", HetznerServices: fw.HetznerServices}
+		*fw = Firewall{Status: fw.Status, HetznerServices: fw.HetznerServices}
 	}))
 }
 

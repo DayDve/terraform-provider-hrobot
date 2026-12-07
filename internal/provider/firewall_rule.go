@@ -99,7 +99,8 @@ func parsePrefix(s string) (netip.Prefix, bool) {
 type firewallRuleValidator struct{}
 
 func (firewallRuleValidator) Description(context.Context) string {
-	return "addresses need ipv4, a protocol needs an IP version, icmp is IPv4 only, TCP flags need tcp"
+	return "addresses need ipv4, a protocol needs an IP version, icmp is IPv4 only, TCP flags need tcp, " +
+		"ports need tcp or udp if a protocol is set"
 }
 
 func (v firewallRuleValidator) MarkdownDescription(ctx context.Context) string {
@@ -113,27 +114,27 @@ func (firewallRuleValidator) ValidateObject(ctx context.Context, req validator.O
 		return
 	}
 	version, protocol := r.IPVersion.ValueString(), r.Protocol.ValueString()
-	versionKnown := !r.IPVersion.IsUnknown()
-	fail := func(attr, summary, detail string) {
-		resp.Diagnostics.AddAttributeError(req.Path.AtName(attr), summary, detail)
-	}
-	for _, ip := range []struct {
-		attr  string
-		value types.String
-	}{{"src_ip", r.SrcIP}, {"dst_ip", r.DstIP}} {
-		if versionKnown && !ip.value.IsNull() && version != ipv4 {
-			fail(ip.attr, "Address without IPv4", "Robot filters addresses of IPv4 only: set ip_version = \"ipv4\".")
+	versionKnown, protocolKnown := !r.IPVersion.IsUnknown(), !r.Protocol.IsUnknown()
+	// failSet fails the attributes set, if bad.
+	failSet := func(bad bool, summary, detail string, attrs map[string]types.String) {
+		for attr, v := range attrs {
+			if bad && !v.IsNull() {
+				resp.Diagnostics.AddAttributeError(req.Path.AtName(attr), summary, detail)
+			}
 		}
 	}
-	switch {
-	case versionKnown && !r.Protocol.IsNull() && version == "":
-		fail("protocol", "Protocol without IP version", "Robot filters a protocol only for one IP version: set ip_version.")
-	case versionKnown && version == "ipv6" && protocol == "icmp":
-		fail("protocol", "ICMPv6 not filtered", "ICMPv6 always passes the firewall of Robot.")
-	}
-	if !r.TCPFlags.IsNull() && !r.Protocol.IsUnknown() && protocol != "tcp" {
-		fail("tcp_flags", "TCP flags without TCP", "TCP flags need protocol = \"tcp\".")
-	}
+	failSet(versionKnown && version != ipv4, "Address without IPv4",
+		"Robot filters addresses of IPv4 only: set ip_version = \"ipv4\".",
+		map[string]types.String{"src_ip": r.SrcIP, "dst_ip": r.DstIP})
+	failSet(versionKnown && version == "", "Protocol without IP version",
+		"Robot filters a protocol only for one IP version: set ip_version.", map[string]types.String{"protocol": r.Protocol})
+	failSet(versionKnown && version == "ipv6" && protocol == "icmp", "ICMPv6 not filtered",
+		"ICMPv6 always passes the firewall of Robot.", map[string]types.String{"protocol": r.Protocol})
+	failSet(protocolKnown && protocol != "tcp", "TCP flags without TCP", "TCP flags need protocol = \"tcp\".",
+		map[string]types.String{"tcp_flags": r.TCPFlags})
+	failSet(protocolKnown && protocol != "" && protocol != "tcp" && protocol != "udp", "Port without TCP or UDP",
+		"Ports are of TCP and UDP: leave protocol out, or set tcp or udp.",
+		map[string]types.String{"src_port": r.SrcPort, "dst_port": r.DstPort})
 }
 
 // firewallRulesToAPI converts rules of the configuration.
@@ -188,9 +189,13 @@ func optionalString(s string) types.String {
 }
 
 // filters reports whether a firewall configuration filters anything: whether something was
-// set up outside Terraform that applying a configuration would lose.
+// set up outside Terraform that applying a configuration would lose. Rules count also when
+// the firewall is disabled; an active one without rules for a direction discards it all.
 func filters(fw *client.Firewall) bool {
 	for _, rules := range [][]client.FirewallRule{fw.Rules.Input, fw.Rules.Output} {
+		if len(rules) == 0 && fw.Status == client.FirewallActive {
+			return true
+		}
 		for i := range rules {
 			r := rules[i]
 			r.Name = ""
