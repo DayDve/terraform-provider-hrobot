@@ -70,9 +70,9 @@ the docs differ from reality — consult it when writing the spec.
   and the test account has no servers. The docs answer `DELETE` with `rules: {}`.
 - Reverse DNS, checked on the same account (2026-12-07): every main IPv4 address has an entry,
   most with the PTR Hetzner sets up, `static.D.C.B.A.clients.your-server.de` (the address
-  reversed), some with an older form, `static.A-B-C-D.clients.your-server.de`; IPv6 addresses
-  have entries only where set. PTRs come lower case, without a trailing dot, IPv6 addresses
-  compressed. One entry came once with an empty PTR, and not the next time. What `DELETE`
+  reversed), some with an older form joining the octets by dashes (their order not checked);
+  IPv6 addresses have entries only where set. PTRs come lower case, without a trailing dot,
+  IPv6 addresses compressed. One entry came once with an empty PTR, and not the next time. What `DELETE`
   leaves for a main address is not documented.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
@@ -594,8 +594,8 @@ resource "hrobot_rdns" "app" {
   any spelling.
 - `ptr` changes in place. The plan fails anything but a lower-case host name without a
   trailing dot, the form Robot reports.
-- Create reads the entry first. None, an empty PTR or the PTR Hetzner sets up (either form) is
-  replaced; another PTR was set outside Terraform: create fails with an import hint. Create and
+- Create reads the entry first. None, an empty PTR or the PTR Hetzner sets up for this IPv4
+  address (either form, dashes in either order) is replaced; another PTR was set outside Terraform: create fails with an import hint. Create and
   update both `POST` (it creates or updates); `PUT`, which fails on an existing entry, is not
   used.
 - Destroy restores what Hetzner sets up: for IPv4 its PTR, `static.D.C.B.A.clients.your-server.de`;

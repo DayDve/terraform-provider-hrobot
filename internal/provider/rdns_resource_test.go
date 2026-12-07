@@ -2,7 +2,9 @@ package provider
 
 import (
 	"fmt"
+	"net/netip"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -59,6 +61,13 @@ func TestAccRDNS(t *testing.T) {
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction(rdnsAddrIPv4, plancheck.ResourceActionUpdate),
 				}},
+				Check: func(*terraform.State) error {
+					e, err := robot.RDNS(t.Context(), rdnsIPv4)
+					if err == nil && e.PTR != "www.example.com" {
+						err = fmt.Errorf("PTR in Robot = %s, want www.example.com", e.PTR)
+					}
+					return err
+				},
 			},
 			{
 				Config:          rdnsConfig(provider, map[string]string{"v4": "www.example.com", "v6": "app6.example.com"}),
@@ -111,6 +120,16 @@ func TestAccRDNSSetOutside(t *testing.T) {
 			PlanOnly:           true,
 			ExpectNonEmptyPlan: true,
 		},
+		{ // the address is gone with its server: leaves the state, and destroy succeeds
+			PreConfig: func() {
+				if err := robot.CancelServer(t.Context(), 1, "now", false); err != nil {
+					t.Fatal(err)
+				}
+			},
+			Config:             config,
+			PlanOnly:           true,
+			ExpectNonEmptyPlan: true,
+		},
 	}}, allowAll))
 }
 
@@ -127,6 +146,8 @@ func TestAccRDNSValues(t *testing.T) {
 			step("2001:db8:0::1", "app.example.com", `IP address as Robot writes it`),
 			step("2001:DB8::1", "app.example.com", `IP address as Robot writes it`),
 			step("app.example.com", "app.example.com", `IP address as Robot writes it`),
+			step("::ffff:192.0.2.10", "app.example.com", `IP address as Robot writes it`),
+			step("fe80::1%eth0", "app.example.com", `IP address as Robot writes it`),
 			step(rdnsIPv4, "App.example.com", `lower-case host name`),
 			step(rdnsIPv4, "app.example.com.", `lower-case host name`),
 			step(rdnsIPv4, "app", `lower-case host name`),
@@ -134,18 +155,42 @@ func TestAccRDNSValues(t *testing.T) {
 	})
 }
 
-// TestAccRDNSReads checks the reverse DNS entry of the main address of the first server of
-// the account against the spec.
+// TestAccRDNSReads checks the reverse DNS entry of the main address of a server of the
+// account against the spec.
 func TestAccRDNSReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
 		c := robotClient(t)
 		servers, err := c.Servers(t.Context())
-		if err != nil || len(servers) == 0 || servers[0].IPv4 == nil {
-			t.Skipf("no server address to read (%v)", err)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := c.RDNS(t.Context(), *servers[0].IPv4); err != nil {
+		i := slices.IndexFunc(servers, func(s client.Server) bool { return s.IPv4 != nil })
+		if i < 0 {
+			t.Skip("no server with an IPv4 address")
+		}
+		if _, err := c.RDNS(t.Context(), *servers[i].IPv4); err != nil {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestIsHetznerPTR(t *testing.T) {
+	v4, v6 := netip.MustParseAddr(rdnsIPv4), netip.MustParseAddr(rdnsIPv6)
+	for _, tt := range []struct {
+		addr netip.Addr
+		ptr  string
+		want bool
+	}{
+		{v4, rdnsHetzner, true},
+		{v4, "static.192-0-2-10.clients.your-server.de", true},
+		{v4, "static.10-2-0-192.clients.your-server.de", true},
+		{v4, "static.11.2.0.192.clients.your-server.de", false}, // of another address
+		{v4, "app.example.com", false},
+		{v6, rdnsHetzner, false},
+	} {
+		if got := isHetznerPTR(tt.addr, tt.ptr); got != tt.want {
+			t.Errorf("isHetznerPTR(%s, %s) = %v, want %v", tt.addr, tt.ptr, got, tt.want)
+		}
+	}
 }
