@@ -68,6 +68,12 @@ the docs differ from reality — consult it when writing the spec.
   echoes addresses and ports of rules (`1.2.3.4` or `1.2.3.4/32`), and whether a `POST` without
   rules of a direction clears them, is not known: no server of either account has such rules,
   and the test account has no servers. The docs answer `DELETE` with `rules: {}`.
+- Reverse DNS, checked on the same account (2026-12-07): every main IPv4 address has an entry,
+  most with the PTR Hetzner sets up, `static.D.C.B.A.clients.your-server.de` (the address
+  reversed), some with an older form, `static.A-B-C-D.clients.your-server.de`; IPv6 addresses
+  have entries only where set. PTRs come lower case, without a trailing dot, IPv6 addresses
+  compressed. One entry came once with an empty PTR, and not the next time. What `DELETE`
+  leaves for a main address is not documented.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
   the installed system, without a date. An image installed with the order, or by `installimage`
@@ -572,6 +578,30 @@ resource "hrobot_firewall" "app" {
   into the rules and forgets it. `port` and `server_ip` are not exposed.
 - Tested against the fake only; the read-only run checks the firewall of a real server against
   the spec.
+
+## Reverse DNS: `hrobot_rdns`
+
+```hcl
+resource "hrobot_rdns" "app" {
+  ip  = hrobot_server.app.ipv4
+  ptr = "app.example.com"
+}
+```
+
+- `ip` is an address of the account: IPv4, or any address of an IPv6 subnet. A change replaces
+  the resource. Reads compare addresses, not their text, and keep the configured form.
+- `ptr` changes in place. The plan fails anything but a lower-case host name without a
+  trailing dot, the form Robot reports.
+- Create reads the entry first. None, an empty PTR or the PTR Hetzner sets up (either form) is
+  replaced; another PTR was set outside Terraform: create fails with an import hint. Create and
+  update both `POST` (it creates or updates); `PUT`, which fails on an existing entry, is not
+  used.
+- Destroy restores what Hetzner sets up: for IPv4 its PTR, `static.D.C.B.A.clients.your-server.de`;
+  for IPv6 it deletes the entry. An entry that is gone, or has an empty PTR, leaves the state;
+  so does an address no longer of the account (`IP_NOT_FOUND`).
+- Import by IP address.
+- Tested against the fake only: the test account has no addresses. The read-only run checks
+  the entries of the account and one entry against the spec.
 
 ## Backlog (after the core is done)
 
