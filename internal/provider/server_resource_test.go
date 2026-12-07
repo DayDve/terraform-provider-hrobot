@@ -665,8 +665,8 @@ func TestAccServerOrderReads(t *testing.T) {
 }
 
 // TestAccServerReads checks the answers the resource relies on against the spec: the
-// cancellation state, reset types, boot jobs and last installation of the first server of
-// the account.
+// cancellation state, reset types, boot jobs, last installation and firewall of the first
+// server of the account.
 func TestAccServerReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
@@ -675,21 +675,19 @@ func TestAccServerReads(t *testing.T) {
 		if err != nil || len(servers) == 0 {
 			t.Skipf("no server to read (%v)", err)
 		}
-		n := servers[0].Number
-		_, err = c.ServerCancellation(t.Context(), n)
-		if err == nil {
-			_, err = c.ResetTypes(t.Context(), n)
-		}
-		for _, job := range []string{client.BootLinux, client.BootRescue} {
-			if err == nil {
-				_, err = c.BootArmed(t.Context(), n, job)
+		ctx, n := t.Context(), servers[0].Number
+		ignore := func(_ any, err error) error { return err }
+		for _, read := range []func() error{
+			func() error { return ignore(c.ServerCancellation(ctx, n)) },
+			func() error { return ignore(c.ResetTypes(ctx, n)) },
+			func() error { return ignore(c.BootArmed(ctx, n, client.BootLinux)) },
+			func() error { return ignore(c.BootArmed(ctx, n, client.BootRescue)) },
+			func() error { return ignore(c.LastInstallation(ctx, n)) },
+			func() error { return ignore(c.Firewall(ctx, n)) },
+		} {
+			if err := read(); err != nil {
+				t.Fatal(err)
 			}
-		}
-		if err == nil {
-			_, err = c.LastInstallation(t.Context(), n)
-		}
-		if err != nil {
-			t.Fatal(err)
 		}
 	})
 }
