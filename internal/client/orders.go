@@ -172,13 +172,8 @@ func (c *Client) ServerTransaction(ctx context.Context, kind OrderKind, id strin
 // WaitServerOrder polls a server order until it is ready, with its server number, or
 // cancelled. It stops with the context: delivery may take days.
 func (c *Client) WaitServerOrder(ctx context.Context, kind OrderKind, id string) (Transaction, error) {
-	for {
-		t, err := c.ServerTransaction(ctx, kind, id)
-		if err != nil || t.Status == TransactionReady && t.ServerNumber != nil || t.Status == TransactionCancelled {
-			return t, err
-		}
-		if err := sleep(ctx, c.pollInterval); err != nil {
-			return t, fmt.Errorf("waiting for order %s: %w", id, err)
-		}
-	}
+	return poll(ctx, c, "order "+id, func() (Transaction, error) { return c.ServerTransaction(ctx, kind, id) },
+		func(t *Transaction) bool {
+			return t.Status == TransactionReady && t.ServerNumber != nil || t.Status == TransactionCancelled
+		})
 }

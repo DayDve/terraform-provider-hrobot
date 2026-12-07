@@ -49,15 +49,10 @@ func (c *Client) DisarmBoot(ctx context.Context, number int, job string) error {
 // WaitBootTaken polls a boot job until the server has booted it. The installation of an
 // image goes on after that by itself.
 func (c *Client) WaitBootTaken(ctx context.Context, number int, job string) error {
-	for {
-		armed, err := c.BootArmed(ctx, number, job)
-		if err != nil || !armed {
-			return err
-		}
-		if err := sleep(ctx, c.pollInterval); err != nil {
-			return fmt.Errorf("waiting for server %d to boot the %s job: %w", number, job, err)
-		}
-	}
+	_, err := poll(ctx, c, fmt.Sprintf("server %d to boot the %s job", number, job),
+		func() (bool, error) { return c.BootArmed(ctx, number, job) },
+		func(armed *bool) bool { return !*armed })
+	return err
 }
 
 // ResetTypes lists the reset types a server offers, e.g. sw, hw and man.

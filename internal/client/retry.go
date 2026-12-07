@@ -71,6 +71,34 @@ func retryable(method string, err error) bool {
 	return errors.As(err, &tErr) && method == http.MethodGet
 }
 
+// poll reads something at the poll interval until done reports it settled. what names it
+// in the error of a timeout.
+func poll[T any](ctx context.Context, c *Client, what string, read func() (T, error), done func(*T) bool) (T, error) {
+	for {
+		v, err := read()
+		if err != nil || done(&v) {
+			return v, err
+		}
+		if err := sleep(ctx, c.pollInterval); err != nil {
+			return v, fmt.Errorf("waiting for %s: %w", what, err)
+		}
+	}
+}
+
+// writeLocked sends a write, repeated at the poll interval while Robot refuses it with
+// lockCode: it locks some objects for a while after a change.
+func (c *Client) writeLocked(ctx context.Context, lockCode, method, path string, form url.Values) error {
+	for {
+		err := exec(ctx, c, method, path, form)
+		if !hasCode(err, lockCode) {
+			return err
+		}
+		if waitErr := sleep(ctx, c.pollInterval); waitErr != nil {
+			return fmt.Errorf("%w; gave up waiting: %w", err, waitErr)
+		}
+	}
+}
+
 func sleep(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()

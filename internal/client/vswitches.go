@@ -90,29 +90,15 @@ func (c *Client) CancelVSwitch(ctx context.Context, id int) error {
 
 // WaitVSwitch polls a vSwitch until none of its servers is processing.
 func (c *Client) WaitVSwitch(ctx context.Context, id int) (VSwitch, error) {
-	for {
-		v, err := c.VSwitch(ctx, id)
-		if err != nil || !slices.ContainsFunc(v.Servers, func(s VSwitchServer) bool { return s.Status == VSwitchServerProcessing }) {
-			return v, err
-		}
-		if err := sleep(ctx, c.pollInterval); err != nil {
-			return v, fmt.Errorf("waiting for the servers of vSwitch %d: %w", id, err)
-		}
-	}
+	return poll(ctx, c, fmt.Sprintf("the servers of vSwitch %d", id), func() (VSwitch, error) { return c.VSwitch(ctx, id) },
+		func(v *VSwitch) bool {
+			return !slices.ContainsFunc(v.Servers, func(s VSwitchServer) bool { return s.Status == VSwitchServerProcessing })
+		})
 }
 
-// writeVSwitch sends a write, repeated while an earlier write locks the vSwitch: Robot
-// refuses any write for a while after one.
+// writeVSwitch sends a write, repeated while Robot locks the vSwitch after a change.
 func (c *Client) writeVSwitch(ctx context.Context, method, path string, form url.Values) error {
-	for {
-		err := exec(ctx, c, method, path, form)
-		if !hasCode(err, codeVSwitchInProcess) {
-			return err
-		}
-		if waitErr := sleep(ctx, c.pollInterval); waitErr != nil {
-			return fmt.Errorf("%w; gave up waiting: %w", err, waitErr)
-		}
-	}
+	return c.writeLocked(ctx, codeVSwitchInProcess, method, path, form)
 }
 
 func vswitchPath(id int) string {
