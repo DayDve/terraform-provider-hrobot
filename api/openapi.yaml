@@ -631,6 +631,62 @@ paths:
         default:
           description: 404 SERVER_NOT_FOUND, 409 VSWITCH_IN_PROCESS, ...
           $ref: "#/components/responses/Error"
+  /firewall/{server-number}:
+    parameters:
+      - $ref: "#/components/parameters/ServerNumber"
+    get:
+      summary: Get the firewall of a server
+      description: 500 requests per hour.
+      responses:
+        "200":
+          $ref: "#/components/responses/Firewall"
+        default:
+          description: 404 SERVER_NOT_FOUND, 404 FIREWALL_NOT_AVAILABLE, ...
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Apply a firewall configuration
+      description: >-
+        The firewall is in process for 20 to 30 seconds; a write meanwhile is a 409
+        FIREWALL_IN_PROCESS. template_id is not described: the client does not send it.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [status, whitelist_hos]
+              properties:
+                status:
+                  type: string
+                  enum: [active, disabled]
+                filter_ipv6:
+                  type: boolean
+                whitelist_hos:
+                  description: Hetzner services pass incoming.
+                  type: boolean
+                rules:
+                  type: object
+                  properties:
+                    input:
+                      $ref: "#/components/schemas/FirewallRequestRules"
+                    output:
+                      $ref: "#/components/schemas/FirewallRequestRules"
+      responses:
+        "200":
+          $ref: "#/components/responses/Firewall"
+        default:
+          description: >-
+            404 FIREWALL_NOT_AVAILABLE, 409 FIREWALL_IN_PROCESS, 409 FIREWALL_RULE_LIMIT_EXCEEDED,
+            409 FIREWALL_CANNOT_BE_DISABLED, ...
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Clear the firewall configuration of a server
+      responses:
+        "200":
+          $ref: "#/components/responses/Firewall"
+        default:
+          description: 404 FIREWALL_NOT_AVAILABLE, 409 FIREWALL_IN_PROCESS, ...
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     basicAuth:
@@ -695,6 +751,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/KeyEnvelope"
+    Firewall:
+      description: The firewall configuration.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/FirewallEnvelope"
     VSwitch:
       description: The vSwitch, a bare object.
       content:
@@ -1083,6 +1145,96 @@ components:
             created_at:
               description: e.g. 2021-12-31 23:59:59.
               type: string
+    FirewallEnvelope:
+      type: object
+      required: [firewall]
+      properties:
+        firewall:
+          type: object
+          required: [server_ip, server_number, status, filter_ipv6, whitelist_hos, port, rules]
+          properties:
+            server_ip:
+              type: [string, "null"]
+            server_number:
+              type: integer
+            status:
+              type: string
+              enum: [active, disabled, in process]
+            filter_ipv6:
+              type: boolean
+            whitelist_hos:
+              type: boolean
+            port:
+              description: Switch port, main or kvm.
+              type: string
+            rules:
+              description: Without the lists once cleared, as the docs show it.
+              type: object
+              properties:
+                input:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/FirewallRule"
+                output:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/FirewallRule"
+    FirewallRule:
+      description: A rule; null matches anything.
+      type: object
+      required: [ip_version, name, dst_ip, src_ip, dst_port, src_port, protocol, tcp_flags, action]
+      properties:
+        ip_version:
+          type: [string, "null"]
+          enum: [ipv4, ipv6, null]
+        name:
+          type: [string, "null"]
+        dst_ip:
+          description: An address or a subnet in CIDR notation.
+          type: [string, "null"]
+        src_ip:
+          type: [string, "null"]
+        dst_port:
+          description: A port or a range, e.g. 32768-65535.
+          type: [string, "null"]
+        src_port:
+          type: [string, "null"]
+        protocol:
+          type: [string, "null"]
+        tcp_flags:
+          description: e.g. syn, or syn&ack, or syn|fin.
+          type: [string, "null"]
+        action:
+          type: string
+          enum: [accept, discard]
+    FirewallRequestRules:
+      type: array
+      maxItems: 10
+      items:
+        type: object
+        required: [action]
+        properties:
+          name:
+            type: string
+          ip_version:
+            type: string
+            enum: [ipv4, ipv6]
+          dst_ip:
+            type: string
+          src_ip:
+            type: string
+          dst_port:
+            type: string
+          src_port:
+            type: string
+          protocol:
+            type: string
+            enum: [tcp, udp, gre, icmp, ipip, ah, esp]
+          tcp_flags:
+            type: string
+          action:
+            type: string
+            enum: [accept, discard]
     VLAN:
       type: integer
       minimum: 4000
