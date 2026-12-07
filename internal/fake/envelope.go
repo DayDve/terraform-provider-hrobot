@@ -24,6 +24,11 @@ func writeList[T any](w http.ResponseWriter, name string, items []T, notFoundCod
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
+// formTrue reports whether a boolean form field is true.
+func formTrue(r *http.Request, field string) bool {
+	return r.PostFormValue(field) == "true"
+}
+
 // writeInvalid reports an input parameter with an invalid value.
 func writeInvalid(w http.ResponseWriter, field string) {
 	writeInputError(w, nil, []string{field})

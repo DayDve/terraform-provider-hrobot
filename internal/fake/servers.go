@@ -29,6 +29,8 @@ type Server struct {
 	ResetTypes []string `json:"-"`
 	// VSwitchFails makes the server fail to join a vSwitch.
 	VSwitchFails bool `json:"-"`
+	// Firewall of the server; nil for the one Robot sets up.
+	Firewall *Firewall `json:"-"`
 
 	cancellationDate *string
 	linux            *string // the image armed for the next boot
@@ -120,6 +122,7 @@ func registerServers(mux *http.ServeMux, o *options, k *keys) {
 	mux.HandleFunc("POST /order/server_market/transaction", s.marketOrder)
 	mux.HandleFunc("GET /order/server_market/transaction/{id}", s.getOrder(true))
 	s.registerVSwitches(mux, o.vswitches)
+	s.registerFirewalls(mux)
 }
 
 func (s *servers) listServers(w http.ResponseWriter, _ *http.Request) {
@@ -152,6 +155,9 @@ const cancelNow = "now"
 // statusReady is the status of a delivered server, a completed order and a server in a vSwitch.
 const statusReady = "ready"
 
+// statusInProcess is the status of an order or a firewall Robot works on.
+const statusInProcess = "in process"
+
 // earliestCancellation is today: the fake has no minimum contract periods.
 func earliestCancellation() string {
 	return time.Now().Format(time.DateOnly)
@@ -178,7 +184,7 @@ func (s *servers) cancel(w http.ResponseWriter, r *http.Request) {
 	case srv.Cancelled:
 		api.WriteError(w, http.StatusConflict, "CONFLICT", "The server is already cancelled")
 		return
-	case r.PostFormValue("reserve_location") == "true":
+	case formTrue(r, "reserve_location"):
 		api.WriteError(w, http.StatusConflict, "SERVER_CANCELLATION_RESERVE_LOCATION_FALSE_ONLY",
 			"It is not possible to reserve the location. Remove parameter reserve_location or set value to 'false'")
 		return

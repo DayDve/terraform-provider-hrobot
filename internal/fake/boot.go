@@ -42,11 +42,16 @@ type rescueBoot struct {
 
 // serve answers with the server of the request, after any change.
 func (s *servers) serve(answer func(http.ResponseWriter, *Server)) http.HandlerFunc {
+	return s.serveRequest(func(w http.ResponseWriter, _ *http.Request, srv *Server) { answer(w, srv) })
+}
+
+// serveRequest is serve for an answer that needs the request.
+func (s *servers) serveRequest(answer func(http.ResponseWriter, *http.Request, *Server)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if srv := s.find(w, r); srv != nil {
-			answer(w, srv)
+			answer(w, r, srv)
 		}
 	}
 }

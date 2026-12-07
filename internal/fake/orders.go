@@ -158,9 +158,9 @@ func (s *servers) place(w http.ResponseWriter, r *http.Request, t *transaction) 
 	}
 	now := time.Now()
 	t.ID = fmt.Sprintf("B%s-%d", now.Format("20060102"), len(s.orders)+1)
-	t.Date, t.Status = now.Format(time.RFC3339), "in process"
+	t.Date, t.Status = now.Format(time.RFC3339), statusInProcess
 	t.AuthorizedKey, t.HostKey, t.Addons = []any{}, []any{}, orEmpty(r.PostForm["addon[]"])
-	placed := r.PostFormValue("test") != "true"
+	placed := !formTrue(r, "test")
 	if placed {
 		s.orders = append(s.orders, t)
 	} else {
@@ -182,7 +182,7 @@ func (s *servers) getOrder(market bool) http.HandlerFunc {
 		}
 		t := s.orders[i]
 		t.reads++
-		if t.Status == "in process" && t.reads >= s.deliveryAfter {
+		if t.Status == statusInProcess && t.reads >= s.deliveryAfter {
 			s.deliver(t)
 		}
 		api.WriteJSON(w, http.StatusOK, envelope("transaction", t))
