@@ -583,13 +583,15 @@ resource "hrobot_firewall" "app" {
 
 ```hcl
 resource "hrobot_rdns" "app" {
-  ip  = hrobot_server.app.ipv4
+  ip  = hrobot_server.app.ipv4_address
   ptr = "app.example.com"
 }
 ```
 
 - `ip` is an address of the account: IPv4, or any address of an IPv6 subnet. A change replaces
-  the resource. Reads compare addresses, not their text, and keep the configured form.
+  the resource. The plan fails an address not written as Robot writes it (IPv6 compressed,
+  lower case), so that another spelling of the same address never replaces it; import takes
+  any spelling.
 - `ptr` changes in place. The plan fails anything but a lower-case host name without a
   trailing dot, the form Robot reports.
 - Create reads the entry first. None, an empty PTR or the PTR Hetzner sets up (either form) is

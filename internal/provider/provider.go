@@ -95,6 +95,7 @@ func (p *hrobotProvider) Resources(context.Context) []func() resource.Resource {
 		NewSSHKeyResource,
 		NewVSwitchResource,
 		NewFirewallResource,
+		NewRDNSResource,
 		NewServerResource,
 		NewAuctionServerResource,
 	}

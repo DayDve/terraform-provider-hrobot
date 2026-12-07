@@ -46,7 +46,10 @@ func firewallRuleAttributes() map[string]schema.Attribute {
 		return schema.StringAttribute{MarkdownDescription: description, Optional: true, Validators: validators}
 	}
 	address := optional("IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24`; needs `ip_version = "+
-		"\"ipv4\"`.", ipv4Validator{})
+		"\"ipv4\"`.", addressValidator{"must be an IPv4 address or subnet, e.g. 203.0.113.0/24", func(s string) bool {
+		p, ok := parsePrefix(s)
+		return ok && p.Addr().Is4()
+	}})
 	port := optional("Port, range or comma-separated list of them, e.g. `32768-65535`.",
 		stringvalidator.RegexMatches(portsPattern, "must be ports or port ranges, e.g. 22 or 32768-65535"))
 	return map[string]schema.Attribute{
@@ -66,22 +69,6 @@ func firewallRuleAttributes() map[string]schema.Attribute {
 			Required:            true,
 			Validators:          []validator.String{stringvalidator.OneOf("accept", "discard")},
 		},
-	}
-}
-
-// ipv4Validator accepts an IPv4 address or subnet.
-type ipv4Validator struct{}
-
-func (ipv4Validator) Description(context.Context) string { return "must be an IPv4 address or subnet" }
-
-func (v ipv4Validator) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
-
-func (v ipv4Validator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
-	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
-		return
-	}
-	if p, ok := parsePrefix(req.ConfigValue.ValueString()); !ok || !p.Addr().Is4() {
-		resp.Diagnostics.AddAttributeError(req.Path, "Invalid address", "The value "+v.Description(ctx)+", e.g. 203.0.113.0/24.")
 	}
 }
 
