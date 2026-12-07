@@ -2,7 +2,6 @@ package fake
 
 import (
 	"fmt"
-	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -25,7 +24,6 @@ type rdns struct {
 
 func (s *servers) registerRDNS(mux *http.ServeMux) {
 	d := &rdns{servers: s, ptrs: map[netip.Addr]string{}}
-	mux.HandleFunc("GET /rdns", d.list)
 	mux.HandleFunc("GET /rdns/{ip}", d.serve(d.get))
 	mux.HandleFunc("POST /rdns/{ip}", d.serve(d.set))
 	mux.HandleFunc("DELETE /rdns/{ip}", d.serve(func(w http.ResponseWriter, _ *http.Request, a netip.Addr) {
@@ -55,25 +53,6 @@ func (d *rdns) serve(answer func(http.ResponseWriter, *http.Request, netip.Addr)
 		}
 		answer(w, r, a)
 	}
-}
-
-func (d *rdns) list(w http.ResponseWriter, _ *http.Request) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	addrs := slices.Collect(maps.Keys(d.ptrs))
-	for i := range d.servers.list {
-		if a, ok := d.servers.list[i].mainIPv4(); ok {
-			addrs = append(addrs, a)
-		}
-	}
-	slices.SortFunc(addrs, netip.Addr.Compare)
-	var entries []rdnsEntry
-	for _, a := range slices.Compact(addrs) {
-		if e, ok := d.entry(a); ok && d.ownsAddr(a) {
-			entries = append(entries, e)
-		}
-	}
-	writeList(w, "rdns", entries, "NOT_FOUND", "No reverse DNS entries found")
 }
 
 func (d *rdns) get(w http.ResponseWriter, _ *http.Request, a netip.Addr) {

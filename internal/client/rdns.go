@@ -12,11 +12,6 @@ type RDNS struct {
 	PTR string `json:"ptr"` // Robot was seen sending it empty
 }
 
-// RDNSEntries returns the reverse DNS entries of the account.
-func (c *Client) RDNSEntries(ctx context.Context) ([]RDNS, error) {
-	return list[RDNS](ctx, c, "/rdns", "rdns")
-}
-
 // RDNS returns the reverse DNS entry of an IP address: 404 if it has none.
 func (c *Client) RDNS(ctx context.Context, ip string) (RDNS, error) {
 	return get[RDNS](ctx, c, rdnsPath(ip), "rdns")

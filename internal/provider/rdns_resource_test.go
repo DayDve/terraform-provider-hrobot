@@ -134,19 +134,17 @@ func TestAccRDNSValues(t *testing.T) {
 	})
 }
 
-// TestAccRDNSReads checks the reverse DNS entries of the account, and one entry, against the spec.
+// TestAccRDNSReads checks the reverse DNS entry of the main address of the first server of
+// the account against the spec.
 func TestAccRDNSReads(t *testing.T) {
 	t.Run("robot", func(t *testing.T) {
 		skipUnlessRobot(t, false)
 		c := robotClient(t)
-		entries, err := c.RDNSEntries(t.Context())
-		if err != nil {
-			t.Fatal(err)
+		servers, err := c.Servers(t.Context())
+		if err != nil || len(servers) == 0 || servers[0].IPv4 == nil {
+			t.Skipf("no server address to read (%v)", err)
 		}
-		if len(entries) == 0 {
-			t.Skip("no reverse DNS entry to read")
-		}
-		if _, err := c.RDNS(t.Context(), entries[0].IP); err != nil {
+		if _, err := c.RDNS(t.Context(), *servers[0].IPv4); err != nil {
 			t.Fatal(err)
 		}
 	})

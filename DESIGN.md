@@ -603,7 +603,8 @@ resource "hrobot_rdns" "app" {
   so does an address no longer of the account (`IP_NOT_FOUND`).
 - Import by IP address.
 - Tested against the fake only: the test account has no addresses. The read-only run checks
-  the entries of the account and one entry against the spec.
+  the entry of the main address of a server against the spec. `GET /rdns`, the list, is not
+  used: on the same account it took over a minute at times.
 
 ## Backlog (after the core is done)
 

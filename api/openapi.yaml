@@ -683,22 +683,6 @@ paths:
         default:
           description: 404 FIREWALL_NOT_AVAILABLE, 409 FIREWALL_IN_PROCESS, ...
           $ref: "#/components/responses/Error"
-  /rdns:
-    get:
-      summary: List the reverse DNS entries of the account
-      description: 500 requests per hour.
-      responses:
-        "200":
-          description: The entries.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/RDNSEnvelope"
-        default:
-          description: 404 NOT_FOUND (no entry), ...
-          $ref: "#/components/responses/Error"
   /rdns/{ip}:
     parameters:
       - $ref: "#/components/parameters/IP"
