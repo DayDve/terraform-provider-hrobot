@@ -32,8 +32,7 @@ func expectFirewall(path tfjsonpath.Path, value knownvalue.Check) statecheck.Sta
 
 func TestAccFirewall(t *testing.T) {
 	t.Parallel()
-	endpoint := fake.Start(t, fake.WithServers(fake.Server{Number: 1}))
-	provider := fakeProvider(endpoint)
+	provider, robot := fakeAccount(t, fake.WithServers(fake.Server{Number: 1}))
 	ssh := `input = [
     { name = "ssh", ip_version = "ipv4", src_ip = "203.0.113.0/24", protocol = "tcp", dst_port = "22", action = "accept" },
     { name = "replies", ip_version = "ipv4", protocol = "tcp", dst_port = "32768-65535", tcp_flags = "ack", action = "accept" },
@@ -67,7 +66,6 @@ func TestAccFirewall(t *testing.T) {
 			},
 		},
 		CheckDestroy: func(*terraform.State) error {
-			robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
 			fw, err := robot.Firewall(t.Context(), 1)
 			if err == nil && (fw.Status != client.FirewallDisabled || filters(&fw)) {
 				t.Errorf("firewall once destroyed: %+v, want it disabled without rules", fw)
@@ -105,13 +103,11 @@ import {
 // destroying it then succeeds.
 func TestAccFirewallServerGone(t *testing.T) {
 	t.Parallel()
-	endpoint := fake.Start(t, fake.WithServers(fake.Server{Number: 1}))
-	provider := fakeProvider(endpoint)
+	provider, robot := fakeAccount(t, fake.WithServers(fake.Server{Number: 1}))
 	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
 		{Config: firewallConfig(provider, "")},
 		{
 			PreConfig: func() {
-				robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
 				if err := robot.CancelServer(t.Context(), 1, "now", false); err != nil {
 					t.Fatal(err)
 				}

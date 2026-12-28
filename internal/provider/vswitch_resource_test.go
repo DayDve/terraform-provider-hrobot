@@ -100,8 +100,8 @@ data "hrobot_vswitch" "by_id" {
 
 func TestAccVSwitchServers(t *testing.T) {
 	t.Parallel()
-	endpoint := fake.Start(t, fake.WithServers(fake.Server{Number: 1}, fake.Server{Number: 2}, fake.Server{Number: 3, VSwitchFails: true}))
-	config := func(lines ...string) string { return vswitchConfig(fakeProvider(endpoint), "lan", 4000, lines...) }
+	provider, robot := fakeAccount(t, fake.WithServers(fake.Server{Number: 1}, fake.Server{Number: 2}, fake.Server{Number: 3, VSwitchFails: true}))
+	config := func(lines ...string) string { return vswitchConfig(provider, "lan", 4000, lines...) }
 	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
 		{
 			Config:            config(`servers = [1]`),
@@ -113,7 +113,6 @@ func TestAccVSwitchServers(t *testing.T) {
 		},
 		{ // a member cancelled outside Terraform is no member
 			PreConfig: func() {
-				robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
 				if err := robot.CancelServer(t.Context(), 2, "now", false); err != nil {
 					t.Fatal(err)
 				}
@@ -165,6 +164,7 @@ func expectVSwitchAction(action plancheck.ResourceActionType) resource.ConfigPla
 // stays in state and leaves it on destroy without a request: Robot refuses a second
 // cancellation.
 func TestAccVSwitchCancelledOutside(t *testing.T) {
+	t.Parallel()
 	endpoint := fake.Start(t)
 	provider := fakeProvider(endpoint)
 	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
@@ -255,9 +255,7 @@ data "hrobot_vswitch" "lan" {
 
 // TestAccVSwitchReads checks the vSwitches of the account against the spec.
 func TestAccVSwitchReads(t *testing.T) {
-	t.Run("robot", func(t *testing.T) {
-		skipUnlessRobot(t, false)
-		c := robotClient(t)
+	testRobot(t, false, func(t *testing.T, c *client.Client) {
 		all, err := c.VSwitches(t.Context())
 		if err == nil && len(all) > 0 {
 			_, err = c.VSwitch(t.Context(), all[0].ID)

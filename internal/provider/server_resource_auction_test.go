@@ -149,9 +149,7 @@ func TestAccAuctionServerInstallationFails(t *testing.T) {
 // TestAccAuctionTestOrder sends a test order for a lot of the auction to the real API, see
 // TestAccServerTestOrder.
 func TestAccAuctionTestOrder(t *testing.T) {
-	t.Run("robot", func(t *testing.T) {
-		skipUnlessRobot(t, true)
-		c := robotClient(t)
+	testRobot(t, true, func(t *testing.T, c *client.Client) {
 		orderableProducts(t, c) // skips while ordering is disabled
 		lots, err := c.AuctionLots(t.Context())
 		if err != nil || len(lots) == 0 {

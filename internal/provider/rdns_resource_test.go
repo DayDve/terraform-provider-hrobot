@@ -40,8 +40,7 @@ func rdnsConfig(provider string, ptrs map[string]string) string {
 func rdnsFake(t *testing.T) (string, *client.Client) {
 	t.Helper()
 	ip := rdnsIPv4
-	endpoint := fake.Start(t, fake.WithServers(fake.Server{Number: 1, IPv4: &ip, IPv6Net: "2001:db8:1::"}))
-	return fakeProvider(endpoint), client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
+	return fakeAccount(t, fake.WithServers(fake.Server{Number: 1, IPv4: &ip, IPv6Net: "2001:db8:1::"}))
 }
 
 func TestAccRDNS(t *testing.T) {
@@ -158,9 +157,7 @@ func TestAccRDNSValues(t *testing.T) {
 // TestAccRDNSReads checks the reverse DNS entry of the main address of a server of the
 // account against the spec.
 func TestAccRDNSReads(t *testing.T) {
-	t.Run("robot", func(t *testing.T) {
-		skipUnlessRobot(t, false)
-		c := robotClient(t)
+	testRobot(t, false, func(t *testing.T, c *client.Client) {
 		servers, err := c.Servers(t.Context())
 		if err != nil {
 			t.Fatal(err)

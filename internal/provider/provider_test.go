@@ -114,6 +114,25 @@ func testAccFake(t *testing.T, newCase func(t *testing.T, provider string) resou
 	resource.UnitTest(t, withProvider(newCase(t, fakeProvider(fake.Start(t, opts...))), allowAll))
 }
 
+// fakeAccount starts a fake with opts and returns the provider block for it, and a client of
+// it for steps that change the account outside Terraform.
+func fakeAccount(t *testing.T, opts ...fake.Option) (provider string, robot *client.Client) {
+	t.Helper()
+	endpoint := fake.Start(t, opts...)
+	return fakeProvider(endpoint), client.New(client.Config{
+		Endpoint: endpoint, Username: fake.Username, Password: fake.Password, PollInterval: time.Millisecond,
+	})
+}
+
+// testRobot runs a test of the client against the real API, as a subtest named robot:
+// smoke runs only those (-run 'TestAcc/robot').
+func testRobot(t *testing.T, writes bool, test func(t *testing.T, c *client.Client)) {
+	t.Run("robot", func(t *testing.T) {
+		skipUnlessRobot(t, writes)
+		test(t, robotClient(t))
+	})
+}
+
 // fakeProvider is the provider block for the fake at endpoint.
 func fakeProvider(endpoint string) string {
 	return fmt.Sprintf(`

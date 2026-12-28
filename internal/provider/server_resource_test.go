@@ -178,10 +178,9 @@ func TestAccServerResource(t *testing.T) {
 // the web interface, and that the configuration has to follow too.
 func TestAccServerIPv4CancelledOutside(t *testing.T) {
 	t.Parallel()
-	endpoint := fake.Start(t, ax42Product)
-	robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password})
+	provider, robot := fakeAccount(t, ax42Product)
 	config := func(addons string) string {
-		return serverConfig(fakeProvider(endpoint), `product_id = "AX42-1"
+		return serverConfig(provider, `product_id = "AX42-1"
   location = "FSN1"
   `+addons)
 	}
@@ -209,7 +208,7 @@ func TestAccServerIPv4CancelledOutside(t *testing.T) {
 				expectServer("ipv4_address", knownvalue.Null()),
 			},
 		},
-		{Config: fakeProvider(endpoint) + noServers},
+		{Config: provider + noServers},
 	}}, allowAll))
 }
 
@@ -446,15 +445,15 @@ func TestAccServerOutstandingInstallation(t *testing.T) {
 // done by Robot outside Terraform completes the order.
 func TestAccServerOutstandingInstallationDoneOutside(t *testing.T) {
 	t.Parallel()
-	endpoint := fake.Start(t, ax42Product, fake.WithDeliveryAfter(1))
-	config := pendingConfig(fakeProvider(endpoint), `dist = "Debian 13 base"`)
+	provider, robot := fakeAccount(t, ax42Product, fake.WithDeliveryAfter(1))
+	config := pendingConfig(provider, `dist = "Debian 13 base"`)
 	resource.UnitTest(t, withProvider(resource.TestCase{Steps: []resource.TestStep{
 		{
 			Config:             config,
 			ExpectNonEmptyPlan: true,
 		},
 		{
-			PreConfig:        func() { installOutside(t, endpoint, "Debian 13 base") },
+			PreConfig:        func() { installOutside(t, robot, "Debian 13 base") },
 			Config:           config,
 			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
 			ConfigStateChecks: []statecheck.StateCheck{
@@ -462,15 +461,14 @@ func TestAccServerOutstandingInstallationDoneOutside(t *testing.T) {
 				expectServer("host_key_fingerprints", knownvalue.MapSizeExact(3)),
 			},
 		},
-		{Config: fakeProvider(endpoint) + noServers},
+		{Config: provider + noServers},
 	}}, orderOnly))
 }
 
-// installOutside installs an image on server 1000 of the fake at endpoint, as the web
-// interface does, with the first key of the account.
-func installOutside(t *testing.T, endpoint, dist string) {
+// installOutside installs an image on server 1000 of a fake, as the web interface does,
+// with the first key of the account.
+func installOutside(t *testing.T, robot *client.Client, dist string) {
 	ctx := t.Context()
-	robot := client.New(client.Config{Endpoint: endpoint, Username: fake.Username, Password: fake.Password, PollInterval: time.Millisecond})
 	keys, err := robot.SSHKeys(ctx)
 	if err == nil {
 		err = robot.ArmLinux(ctx, 1000, dist, []string{keys[0].Fingerprint})
@@ -516,9 +514,9 @@ func TestAccServerOutstandingInstallationDropped(t *testing.T) {
 // comes into state with its new host keys.
 func TestAccServerInstalledOutside(t *testing.T) {
 	t.Parallel()
-	endpoint := fake.Start(t, ax42Product)
+	provider, robot := fakeAccount(t, ax42Product)
 	config := func(dist string) string {
-		return serverConfig(fakeProvider(endpoint), `product_id = "AX42-1"
+		return serverConfig(provider, `product_id = "AX42-1"
   location = "FSN1"
   dist = "`+dist+`"`)
 	}
@@ -529,7 +527,7 @@ func TestAccServerInstalledOutside(t *testing.T) {
 			ConfigStateChecks: []statecheck.StateCheck{newKeys.AddStateValue(serverAddr, tfjsonpath.New("host_key_fingerprints"))},
 		},
 		{ // the configuration follows: nothing to do
-			PreConfig:        func() { installOutside(t, endpoint, "Ubuntu 24.04 LTS base") },
+			PreConfig:        func() { installOutside(t, robot, "Ubuntu 24.04 LTS base") },
 			Config:           config("Ubuntu 24.04 LTS base"),
 			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
 			ConfigStateChecks: []statecheck.StateCheck{
@@ -537,7 +535,7 @@ func TestAccServerInstalledOutside(t *testing.T) {
 				newKeys.AddStateValue(serverAddr, tfjsonpath.New("host_key_fingerprints")),
 			},
 		},
-		{Config: fakeProvider(endpoint) + noServers},
+		{Config: provider + noServers},
 	}}, allowAll))
 }
 
@@ -658,9 +656,7 @@ func TestAccServerSafetySwitches(t *testing.T) {
 
 // TestAccServerOrderReads checks the orders of the account against the spec.
 func TestAccServerOrderReads(t *testing.T) {
-	t.Run("robot", func(t *testing.T) {
-		skipUnlessRobot(t, false)
-		c := robotClient(t)
+	testRobot(t, false, func(t *testing.T, c *client.Client) {
 		orderableProducts(t, c)
 		if _, err := c.ServerTransactions(t.Context(), client.StandardOrder); err != nil {
 			t.Fatal(err)
@@ -672,9 +668,7 @@ func TestAccServerOrderReads(t *testing.T) {
 // cancellation state, reset types, boot jobs, last installation and firewall of the first
 // server of the account.
 func TestAccServerReads(t *testing.T) {
-	t.Run("robot", func(t *testing.T) {
-		skipUnlessRobot(t, false)
-		c := robotClient(t)
+	testRobot(t, false, func(t *testing.T, c *client.Client) {
 		servers, err := c.Servers(t.Context())
 		if err != nil || len(servers) == 0 {
 			t.Skipf("no server to read (%v)", err)
@@ -700,9 +694,7 @@ func TestAccServerReads(t *testing.T) {
 // without placing it and answers it as cancelled; the proxy checks the request and the answer against the spec.
 // Terraform cannot run it: no server is ever delivered.
 func TestAccServerTestOrder(t *testing.T) {
-	t.Run("robot", func(t *testing.T) {
-		skipUnlessRobot(t, true)
-		c := robotClient(t)
+	testRobot(t, true, func(t *testing.T, c *client.Client) {
 		products := orderableProducts(t, c)
 		i := slices.IndexFunc(products, func(p client.Product) bool { return len(p.Locations) > 0 })
 		if i < 0 {
