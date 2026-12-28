@@ -50,24 +50,26 @@ func (p *hrobotProvider) Schema(_ context.Context, _ provider.SchemaRequest, res
 		MarkdownDescription: "Manages Hetzner Robot resources: dedicated servers, SSH keys, vSwitches, firewalls and reverse DNS.",
 		Attributes: map[string]schema.Attribute{
 			"username": schema.StringAttribute{
-				MarkdownDescription: "Robot webservice username." + envHint(envUsername),
+				MarkdownDescription: "Robot webservice username." + envHint(envUsername, "Required unless set there."),
 				Optional:            true,
 			},
 			"password": schema.StringAttribute{
-				MarkdownDescription: "Robot webservice password." + envHint(envPassword),
+				MarkdownDescription: "Robot webservice password." + envHint(envPassword, "Required unless set there."),
 				Optional:            true,
 				Sensitive:           true,
 			},
 			"endpoint": schema.StringAttribute{
-				MarkdownDescription: "Robot webservice URL. Defaults to `" + defaultEndpoint + "`." + envHint(envEndpoint),
+				MarkdownDescription: "Robot webservice URL." + envHint(envEndpoint, "Defaults to `"+defaultEndpoint+"`."),
 				Optional:            true,
 			},
 		},
 	}
 }
 
-func envHint(env string) string {
-	return " Can also be set with the `" + env + "` environment variable."
+// envHint tells the environment variable an attribute falls back to, and what applies when
+// neither is set.
+func envHint(env, unset string) string {
+	return " Can also be set with the `" + env + "` environment variable. " + unset
 }
 
 func (p *hrobotProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {

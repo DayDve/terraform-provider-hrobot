@@ -1,0 +1,50 @@
+---
+page_title: "{{.ProviderShortName}} Provider"
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.ProviderShortName}} Provider
+
+{{ .Description | trimspace }} It does what the Robot web interface does, through the
+[Robot webservice](https://robot.hetzner.com/doc/webservice/en.html) only: Terraform never
+connects to the servers it manages.
+
+The provider authenticates as a webservice user, created in Robot from the user menu under
+Settings → Web service and app settings. Robot blocks the IP address for 10 minutes after 3
+failed logins, so fix the credentials before running Terraform again. Ordering servers, and
+reading the products and lots on offer, also needs ordering enabled in Robot: Administration →
+Settings → Web Service Settings → Ordering.
+
+## Example Usage
+
+{{tffile .ExampleFile }}
+
+## Safety switches
+
+Anything that costs money or cannot be undone needs an environment variable set to `true`.
+Without it the plan fails, never an apply halfway; only changes of `dist`, `boot` and
+`install_count` that the state can keep are ignored with a warning instead.
+
+| Environment variable | Allows | Why |
+|---|---|---|
+| `HROBOT_ALLOW_SERVER_ORDER` | ordering a server: create and replace | costs money |
+| `HROBOT_ALLOW_SERVER_CANCEL` | cancelling a server: destroy and replace | the server is gone |
+| `HROBOT_ALLOW_SERVER_REINSTALL` | installing `dist` on a delivered server, apart from the installation that completes an order | wipes the disks |
+| `HROBOT_ALLOW_SERVER_RESET` | changing `boot`, which resets the server | interrupts the server |
+| `HROBOT_ALLOW_IP_CANCEL` | removing `primary_ipv4` from `addons`, which cancels the address | the address is gone |
+
+Reads, import and other changes need no switch. To stop managing a server without cancelling
+it, remove it from the configuration with a `removed` block:
+
+```terraform
+removed {
+  from = hrobot_server.app
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+{{ .SchemaMarkdown | trimspace }}

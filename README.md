@@ -16,6 +16,14 @@ interface does, through the API only: Terraform never connects to the servers it
 | `hrobot_rdns` | |
 
 ```hcl
+terraform {
+  required_providers {
+    hrobot = {
+      source = "daydve/hrobot"
+    }
+  }
+}
+
 provider "hrobot" {
   username = "#ws+abcdefgh"      # or HROBOT_USERNAME
   password = var.hrobot_password # or HROBOT_PASSWORD
