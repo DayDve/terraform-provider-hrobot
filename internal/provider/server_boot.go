@@ -78,9 +78,11 @@ func delivered(m *managedServer) *managedServer {
 // oneShot ends the description of an attribute that triggers an action on a delivered server.
 func oneShot(env string) string {
 	return " On a delivered server a change needs `" + env + "=true`; without it the plan keeps the value in the " +
-		"state, with a warning, and fails if the state has none (after import). Left out of the configuration, it " +
-		"keeps the value last applied."
+		"state, with a warning. Left out of the configuration, it keeps the value last applied."
 }
+
+// noneToKeep ends the descriptions of dist and boot, which the state lacks after import.
+const noneToKeep = " Where the state has no value to keep, as after import, the plan fails instead."
 
 // serverBootAttributes describe the one-shot installation and boot of a server.
 func serverBootAttributes() map[string]schema.Attribute {
@@ -90,7 +92,7 @@ func serverBootAttributes() map[string]schema.Attribute {
 				"apart from `Rescue system`: leave `dist` out for it). It is installed once the server is delivered, " +
 				"within the create timeout; an installation that create could not finish is done by the next apply, " +
 				"with no switch needed. Without `dist` the server stays in the rescue system it is delivered in. " +
-				"Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall),
+				"Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall) + noneToKeep,
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.NoneOf(rescueSystem)},
@@ -99,7 +101,7 @@ func serverBootAttributes() map[string]schema.Attribute {
 			MarkdownDescription: "`normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it " +
 				"is `normal` with a `dist` and `rescue` without one. Changing it, like installing, resets the server " +
 				"by hardware, without shutting the system down, and drops boot jobs armed in the web interface." +
-				oneShot(envAllowReset),
+				oneShot(envAllowReset) + noneToKeep,
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.OneOf(bootNormal, bootRescue)},
