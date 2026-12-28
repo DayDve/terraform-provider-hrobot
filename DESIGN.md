@@ -78,7 +78,8 @@ the docs differ from reality — consult it when writing the spec.
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
   the installed system, without a date. An image installed with the order, or by `installimage`
   from the rescue system, leaves no record: `404 NOT_FOUND` (checked on an account with 91
-  servers, 2026-12-04). How long a record is kept is not known.
+  servers, 2026-12-04). A record of 2026-12-02 was still there, host keys included, on
+  2026-12-28; how much longer it is kept is not known.
 - Deprecated and therefore out of scope: Storage Box (moved to the Hetzner Console API),
   `POST /ip/{ip}` and `POST /subnet/{ip}` traffic warnings (removed on 2027-01-12).
 
