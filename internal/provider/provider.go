@@ -29,7 +29,7 @@ type hrobotProvider struct {
 	version string
 	// getenv reads the environment: the settings and the safety switches.
 	getenv func(string) string
-	// pollInterval between checks of pending orders; zero for the client default.
+	// pollInterval of the client (see client.Config.PollInterval); zero for its default.
 	pollInterval time.Duration
 }
 

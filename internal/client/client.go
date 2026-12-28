@@ -33,7 +33,9 @@ type Config struct {
 	Password string
 	// Version of the provider, reported in the User-Agent header.
 	Version string
-	// PollInterval between checks of a pending order; 30 seconds when zero.
+	// PollInterval between reads of something Robot works on (an order, a boot job, a
+	// firewall, servers joining a vSwitch) and between writes it refuses meanwhile; 30
+	// seconds when zero.
 	PollInterval time.Duration
 }
 

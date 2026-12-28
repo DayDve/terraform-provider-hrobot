@@ -8,10 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 )
-
-const defaultPollInterval = 30 * time.Second
 
 // Transaction states.
 const (

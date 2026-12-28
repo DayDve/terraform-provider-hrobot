@@ -71,6 +71,10 @@ func retryable(method string, err error) bool {
 	return errors.As(err, &tErr) && method == http.MethodGet
 }
 
+// defaultPollInterval spaces the reads of something Robot works on, and the writes Robot
+// refuses while it does: its rate limits are low.
+const defaultPollInterval = 30 * time.Second
+
 // poll reads something at the poll interval until done reports it settled. what names it
 // in the error of a timeout.
 func poll[T any](ctx context.Context, c *Client, what string, read func() (T, error), done func(*T) bool) (T, error) {
