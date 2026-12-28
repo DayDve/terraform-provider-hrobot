@@ -108,7 +108,7 @@ func (s *servers) createVSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 // findVSwitch returns the vSwitch of the request, or answers 404. Members whose server is
-// gone, or that have left, are dropped first.
+// gone are dropped first.
 func (s *servers) findVSwitch(w http.ResponseWriter, r *http.Request) *vswitch {
 	id := atoi(r.PathValue("id")) // an integer, checked by the validator
 	i := slices.IndexFunc(s.vswitches, func(v *vswitch) bool { return v.ID == id })
@@ -118,7 +118,7 @@ func (s *servers) findVSwitch(w http.ResponseWriter, r *http.Request) *vswitch {
 	}
 	v := s.vswitches[i]
 	v.Servers = slices.DeleteFunc(v.Servers, func(m *vswitchServer) bool {
-		return s.server(m.Number) == nil || m.leaving && m.reads == 0
+		return s.server(m.Number) == nil
 	})
 	return v
 }
