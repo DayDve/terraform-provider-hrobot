@@ -27,8 +27,10 @@ An iteration is done when all of the following hold:
 5. **Acceptance tests** — run against the fake: create, read, update, import, destroy,
    plus the edge cases agreed in the design discussion.
 6. **Docs** — example in `examples/`, generated docs are up to date.
-7. **Checks pass** — `docker buildx bake` (format, lint, tests, build) is green.
-8. **Quality review** — the code was reviewed for readability and maintainability (see below).
+7. **Real API** — safe resources run the same acceptance tests against the real API
+   (`smoke`); for the others a read-only test checks their endpoints (`smoke-readonly`).
+8. **Checks pass** — `docker buildx bake` (format, lint, tests, build) is green.
+9. **Quality review** — the code was reviewed for readability and maintainability (see below).
 
 ## Code quality
 
@@ -44,7 +46,7 @@ An iteration is done when all of the following hold:
 
 - **Atomic**: one logical change per commit; every commit builds and passes tests on its own.
 - **Small**: aim for < ~300 changed lines (excluding generated files); giant commits are not accepted.
-  A typical iteration is 4–6 commits: spec → client → fake → resource + tests → docs.
+  A typical iteration is 4–6 commits: design → spec → client → fake → resource, tests and docs.
 - [Conventional Commits](https://www.conventionalcommits.org/): `feat(client): ...`, `test(fake): ...`,
   `docs: ...`, `build: ...`, `refactor: ...`.
 - Stage files explicitly by name; never `git add -A` / `git add .` / `git commit -a`.
@@ -71,7 +73,8 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | Acceptance (`resource.UnitTest`) | in-process fake | always |
 | Acceptance on the real API (`TF_ACC=1`) | real Robot API through a validating proxy | manually (`docker buildx bake smoke`), safe resources only |
 
-Real API runs never order or cancel anything for real: server ordering is exercised with `test=true`.
+Real API runs never order or cancel a server for real: ordering is exercised with `test=true`.
+They create and delete only throwaway SSH keys and vSwitches.
 
 A scenario that only reads uses `testAccReadOnly` instead of `testAcc`. With `HROBOT_TEST_READONLY`
 set (`smoke-readonly`), real API runs skip the scenarios that write, and the proxy fails the test

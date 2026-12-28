@@ -131,7 +131,7 @@ the docs differ from reality — consult it when writing the spec.
   decoder live in `api`: the fake and the smoke proxy both use them.
 - The fake is stateful (in-memory) so that acceptance tests exercise real CRUD sequences.
   Async transitions (`in process` → `ready`) advance by the number of reads, not by timers.
-  A generic store is extracted when the second resource needs one.
+  Each API domain keeps its own state: no generic store has been needed.
 - No fault injection in the fake until an acceptance test needs it: client unit tests cover
   rate limits and maintenance.
 - Acceptance tests run Terraform (pinned, copied from the official `hashicorp/terraform` image
@@ -140,7 +140,8 @@ the docs differ from reality — consult it when writing the spec.
     own fake instance, so tests run in parallel;
   - **against the real API** with the standard `TF_ACC=1`: the same scenario is run again for
     resources marked safe (SSH keys, vSwitches). One scenario, two backends — no separate
-    smoke tests.
+    smoke tests. Resources not safe to write (servers, firewalls, reverse DNS) are tested
+    against the fake; a read-only test checks their endpoints on the real API against the spec.
 - Server orders are never placed for real. The order request is checked by a client test that
   sends it with `test=true` through the validating proxy (in `smoke` only, never in
   `smoke-readonly`); Terraform cannot run it, since no server is ever delivered.
@@ -192,7 +193,7 @@ To stop managing a server without cancelling it, use a `removed` block with
 | `hrobot_auction_server` | — | `/order/server_market`, the rest as above |
 | `hrobot_vswitch` | `hrobot_vswitch` | `/vswitch` |
 | `hrobot_firewall` | — | `/firewall/{n}` |
-| `hrobot_rdns` | — | `/rdns` |
+| `hrobot_rdns` | — | `/rdns/{ip}` |
 
 `hrobot_vswitch` lists its member servers inline (`servers`), there is no separate attachment
 resource. `hrobot_firewall` keeps its rules inline; reuse goes through Terraform locals / modules.
