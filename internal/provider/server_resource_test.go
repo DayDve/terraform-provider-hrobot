@@ -132,7 +132,11 @@ func TestAccServerResource(t *testing.T) {
 			{
 				Config: config(provider, `location = "HEL1"
   name = "db"`),
-				ConfigPlanChecks: expectAction(plancheck.ResourceActionDestroyBeforeCreate),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{ // planned as a new order
+					plancheck.ExpectResourceAction(serverAddr, plancheck.ResourceActionDestroyBeforeCreate),
+					plancheck.ExpectUnknownValue(serverAddr, tfjsonpath.New("server_number")),
+					plancheck.ExpectUnknownValue(serverAddr, tfjsonpath.New("ipv4_address")),
+				}},
 				ConfigStateChecks: []statecheck.StateCheck{
 					expectServer("server_number", knownvalue.Int64Exact(1001)),
 					expectServer("ipv4_address", knownvalue.Null()),
