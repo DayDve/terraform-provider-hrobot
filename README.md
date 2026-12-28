@@ -28,3 +28,7 @@ Anything that costs money or destroys data needs an explicit environment variabl
 
 - Design and decisions: [DESIGN.md](DESIGN.md)
 - How we work: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## License
+
+Copyright 2026 Vitaliy Elin. Licensed under the [Mozilla Public License 2.0](LICENSE).
