@@ -552,27 +552,29 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	model, stateModel := r.newModel(), r.newModel()
 	resp.Diagnostics.Append(req.Plan.Get(ctx, model)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, stateModel)...)
+	plan, state := model.base(), stateModel.base()
+	timeout, diags := plan.Timeouts.Update(ctx, defaultUpdateTimeout)
+	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	plan, state := model.base(), stateModel.base()
 	if state.pending() { // a delivery is taken in by the next read, never in the middle of an apply
 		plan.setPending(state.Status.ValueString())
 		resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 		return
 	}
-	r.cancelIPv4(ctx, plan, state, &resp.Diagnostics)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	// Renaming goes first: when it fails, nothing irreversible is done yet and Terraform
+	// keeps the prior state.
 	if !plan.Name.IsUnknown() && !plan.Name.IsNull() && !plan.Name.Equal(state.Name) {
 		if _, err := r.client.RenameServer(ctx, int(state.ServerNumber.ValueInt64()), plan.Name.ValueString()); err != nil {
 			resp.Diagnostics.AddError("Failed to rename server", err.Error())
 			return
 		}
 	}
-	timeout, diags := plan.Timeouts.Update(ctx, defaultUpdateTimeout)
-	resp.Diagnostics.Append(diags...)
+	r.cancelIPv4(ctx, plan, state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() { // the next read takes in the new name
+		return
+	}
 	done := state
 	if installationOutstanding(ctx, req.Private, &resp.Diagnostics) {
 		done = delivered(state)
