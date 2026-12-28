@@ -45,8 +45,8 @@ the docs differ from reality — consult it when writing the spec.
 - Requests: `application/x-www-form-urlencoded`; arrays as `key[]=a&key[]=b`.
 - Responses: JSON wrapped in an envelope: `{"key": {...}}`, lists as `[{"key": {...}}, ...]`.
   Exception: vSwitch endpoints return bare objects, and updating a vSwitch returns nothing.
-- **An empty list is a `404`** (except `GET /vswitch`, which sends `[]`) (`GET /server` → `SERVER_NOT_FOUND "No server found"`,
-  `GET /key` → `NOT_FOUND "No keys found"`, ...).
+- **An empty list is a `404`**, e.g. `GET /server` → `SERVER_NOT_FOUND "No server found"`,
+  `GET /key` → `NOT_FOUND "No keys found"`; only `GET /vswitch` answers `[]`.
 - Success: `200`, `201` on create.
 - Errors: `{"error": {"status", "code", "message"}}`; `400 INVALID_INPUT` adds `missing` / `invalid`.
 - **Rate limit → `403 RATE_LIMIT_EXCEEDED`** with `max_requests` and `interval` (not `429`;
@@ -67,12 +67,12 @@ the docs differ from reality — consult it when writing the spec.
   (two incoming, one outgoing): what Robot sets up, as the account has no templates. How Robot
   echoes addresses and ports of rules (`1.2.3.4` or `1.2.3.4/32`), and whether a `POST` without
   rules of a direction clears them, is not known: no server of either account has such rules,
-  and the test account has no servers. The docs answer `DELETE` with `rules: {}`.
+  and the test account has no servers. According to the docs, `DELETE` answers with `rules: {}`.
 - Reverse DNS, checked on the same account (2026-12-07): every main IPv4 address has an entry,
   most with the PTR Hetzner sets up, `static.D.C.B.A.clients.your-server.de` (the address
   reversed), some with an older form joining the octets by dashes (their order not checked);
   IPv6 addresses have entries only where set. PTRs come lower case, without a trailing dot,
-  IPv6 addresses compressed. One entry came once with an empty PTR, and not the next time. What `DELETE`
+  IPv6 addresses compressed. One entry was once returned with an empty PTR, but not on the next read. What `DELETE`
   leaves for a main address is not documented.
 - `GET /boot/{n}/linux/last` reports the last installation done by Robot (`POST /boot/{n}/linux`
   or the Linux tab of the web interface): `dist`, `active` and the SSH host key fingerprints of
@@ -107,9 +107,10 @@ the docs differ from reality — consult it when writing the spec.
   ordering is enabled in Robot (Administration → Settings → Web Service Settings → Ordering).
   Before its first order request a client proves the credentials with `GET /key`; a `401` from
   `/order/...` then means ordering is disabled, says so, and does not close the auth gate.
-- **Rate limit wait.** The API tells the limit and window but not when the window frees up.
-  Backoff 5, 10, 20, 40, 60, 60… seconds, at most **2 minutes** in total (a constant), then an
-  error naming the limit and the endpoint.
+- **Retries.** A rate limit, a `503`, and a transport error of a `GET` (a write may have
+  arrived) are retried. The API tells the limit and window but not when the window frees up:
+  the waits are 5, 10, 20 and 40 seconds and then what is left of **2 minutes** in total (a
+  constant), then the last error, naming the limit and the endpoint for a rate limit.
 - Per-request HTTP timeout 60 s; `User-Agent: terraform-provider-hrobot/<version>`.
 - Debug logging via `tflog`: method, path, status, duration. Bodies and credentials are never logged.
 - Minimise calls: list once and cache per provider run where an endpoint has a tight limit
@@ -169,14 +170,15 @@ the docs differ from reality — consult it when writing the spec.
 ### Safety switches
 
 Destructive or paid operations require an explicit environment variable. Without it the
-provider fails **at plan time** with a clear error, never in the middle of an apply; only the
-one-shot `dist` and `boot` are ignored with a warning instead (see OS and boot).
+provider fails **at plan time** with a clear error, never in the middle of an apply; only a
+change of the one-shot `dist`, `boot` and `install_count` is ignored with a warning instead,
+where the state has a value to keep (see OS and boot).
 
 | Env var | Allows | Why |
 |---|---|---|
 | `HROBOT_ALLOW_SERVER_ORDER=true` | ordering a server (create, replace) | costs money |
 | `HROBOT_ALLOW_SERVER_CANCEL=true` | cancelling a server (destroy, replace) | destroys the server |
-| `HROBOT_ALLOW_SERVER_REINSTALL=true` | installing a `dist` on an existing server, apart from the installation that completes an order | wipes the disks |
+| `HROBOT_ALLOW_SERVER_REINSTALL=true` | installing a `dist` on an existing server (a new one, or again by `install_count`), apart from the installation that completes an order | wipes the disks |
 | `HROBOT_ALLOW_SERVER_RESET=true` | changing `boot` (rescue on or off, then a reset) | interrupts the server |
 | `HROBOT_ALLOW_IP_CANCEL=true` | removing `primary_ipv4` from `addons` | the address is gone for good |
 
@@ -247,7 +249,7 @@ OS installation; they differ only in how the server is ordered.
 reads every server of a configuration on each plan. All server reads therefore use one
 `GET /server` per provider process: concurrent reads wait for the same request, and every write
 to a server drops the cache. The list has everything the provider exposes, so `GET /server/{n}`
-(which adds only availability flags) is not used. Unlike the docs say, the list also carries
+(which adds only availability flags) is not used. Contrary to the docs, the list also carries
 `linked_storagebox` (checked on an account with 90 servers).
 
 | Attribute | Robot field | Notes |
@@ -273,7 +275,7 @@ Data sources: `hrobot_server` by `server_number`, `hrobot_servers` lists all ser
 `hrobot_server_products` lists the standard products for ordering (`GET /order/server/product`)
 as a map by product ID: `name`, `description`, `traffic`, `dists` (installable images, also used
 to check `dist`), `locations`, `addons` (`id`, `name`, `min`, `max`). Prices are not exposed:
-nothing in a configuration decides on them.
+nothing in a configuration depends on them.
 
 - Product IDs are variants that differ only in their description: `AX42-1`, `AX42-2`,
   `Dell PowerEdge™ R470 DX154-1`. A server reports the product name instead (`AX42` in
@@ -309,9 +311,9 @@ nothing in a configuration decides on them.
 
 | Attribute | On change |
 |---|---|
-| `product_id`, `location` | `hrobot_server`: **replace** (cancel + order); `hrobot_auction_server`: order-only, ignored after create with a warning (the lot is gone once bought; another server is another resource) |
+| `product_id`, `location` | `hrobot_server`: **replace** (cancel + order; for `location` only when it names another location than the server is in); `hrobot_auction_server`: order-only, ignored after create with a warning (the lot is gone once bought; another server is another resource) |
 | `name` | in-place rename |
-| `authorized_keys`, `dist`, `boot` | one-shot: used by the action they belong to (see OS and boot) |
+| `authorized_keys`, `dist`, `boot`, `install_count` | one-shot: used by the action they belong to (see OS and boot) |
 | `addons` | chosen on order; afterwards only removing `primary_ipv4` (IPv4 cancellation) |
 | `cancellation_date` (default `now`), `reserve_location` (default `false`) | used on destroy only |
 | `server_number`, `ipv4_address`, `ipv6_network`, `ips`, `subnets`, `datacenter`, `status`, `cancelled`, `transaction_id`, `host_key_fingerprints` | computed |
@@ -399,7 +401,7 @@ resource "hrobot_server" "app1" {
   name            = "app1"
   authorized_keys = [hrobot_ssh_key.me.fingerprint]
   dist            = "Ubuntu 24.04 LTS base" # null: delivered in the rescue system
-  boot            = "normal"                # normal | rescue
+  boot            = "normal"                # normal with a dist, rescue without one; later either
 }
 ```
 
