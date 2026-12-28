@@ -74,9 +74,7 @@ func (s *servers) registerVSwitches(mux *http.ServeMux, start []VSwitch) {
 	}
 	mux.HandleFunc("GET /vswitch", s.listVSwitches)
 	mux.HandleFunc("POST /vswitch", s.createVSwitch)
-	mux.HandleFunc("GET /vswitch/{id}", s.vswitchRead(func(w http.ResponseWriter, _ *http.Request, v *vswitch) {
-		api.WriteJSON(w, http.StatusOK, v)
-	}))
+	mux.HandleFunc("GET /vswitch/{id}", s.getVSwitch)
 	mux.HandleFunc("POST /vswitch/{id}", s.vswitchWrite(updateVSwitch))
 	mux.HandleFunc("DELETE /vswitch/{id}", s.vswitchWrite(s.cancelVSwitch))
 	mux.HandleFunc("POST /vswitch/{id}/server", s.vswitchWrite(s.addVSwitchServers))
@@ -106,42 +104,59 @@ func (s *servers) createVSwitch(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, v)
 }
 
-// vswitchRead serves a request for the vSwitch of the request, which advances its servers:
-// they join or leave on the configured read, and cancelled servers are gone.
-func (s *servers) vswitchRead(serve func(http.ResponseWriter, *http.Request, *vswitch)) http.HandlerFunc {
+// findVSwitch returns the vSwitch of the request, or answers 404. Members whose server is
+// gone, or that have left, are dropped first.
+func (s *servers) findVSwitch(w http.ResponseWriter, r *http.Request) *vswitch {
+	id := atoi(r.PathValue("id")) // an integer, checked by the validator
+	i := slices.IndexFunc(s.vswitches, func(v *vswitch) bool { return v.ID == id })
+	if i < 0 {
+		api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "vswitch not found")
+		return nil
+	}
+	v := s.vswitches[i]
+	v.Servers = slices.DeleteFunc(v.Servers, func(m *vswitchServer) bool {
+		return s.server(m.Number) == nil || m.leaving && m.reads == 0
+	})
+	return v
+}
+
+// getVSwitch answers with a vSwitch. Reading it advances its members: they join or leave
+// on the configured read.
+func (s *servers) getVSwitch(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.findVSwitch(w, r)
+	if v == nil {
+		return
+	}
+	for _, m := range v.Servers {
+		if m.reads == 0 {
+			continue
+		}
+		m.reads--
+		switch srv := s.server(m.Number); {
+		case m.reads > 0:
+		case srv.VSwitchFails:
+			m.Status = statusFailed
+		default:
+			m.Status = statusReady
+		}
+	}
+	v.Servers = slices.DeleteFunc(v.Servers, func(m *vswitchServer) bool { return m.leaving && m.reads == 0 })
+	api.WriteJSON(w, http.StatusOK, v)
+}
+
+// vswitchWrite serves a write with a form to the vSwitch of the request, refused while the
+// last write locks the vSwitch.
+func (s *servers) vswitchWrite(write func(http.ResponseWriter, url.Values, *vswitch) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		id := atoi(r.PathValue("id")) // an integer, checked by the validator
-		i := slices.IndexFunc(s.vswitches, func(v *vswitch) bool { return v.ID == id })
-		if i < 0 {
-			api.WriteError(w, http.StatusNotFound, "NOT_FOUND", "vswitch not found")
+		v := s.findVSwitch(w, r)
+		switch {
+		case v == nil:
 			return
-		}
-		v := s.vswitches[i]
-		v.Servers = slices.DeleteFunc(v.Servers, func(m *vswitchServer) bool {
-			srv := s.server(m.Number)
-			if m.reads > 0 && r.Method == http.MethodGet {
-				m.reads--
-				switch {
-				case m.reads > 0:
-				case srv != nil && srv.VSwitchFails:
-					m.Status = statusFailed
-				default:
-					m.Status = statusReady
-				}
-			}
-			return srv == nil || (m.leaving && m.reads == 0)
-		})
-		serve(w, r, v)
-	}
-}
-
-// vswitchWrite is vswitchRead for a write with a form, refused while the last write locks
-// the vSwitch.
-func (s *servers) vswitchWrite(write func(http.ResponseWriter, url.Values, *vswitch) bool) http.HandlerFunc {
-	return s.vswitchRead(func(w http.ResponseWriter, r *http.Request, v *vswitch) {
-		if v.locked {
+		case v.locked:
 			v.locked = false
 			api.WriteError(w, http.StatusConflict, "VSWITCH_IN_PROCESS",
 				"There is a update running, therefore the vswitch can not be updated")
@@ -150,7 +165,7 @@ func (s *servers) vswitchWrite(write func(http.ResponseWriter, url.Values, *vswi
 		body, _ := io.ReadAll(r.Body)
 		form, _ := url.ParseQuery(string(body)) // checked by the validator; Go parses no DELETE forms
 		v.locked = write(w, form, v)
-	})
+	}
 }
 
 // updateVSwitch changes what the request sends of the name and the VLAN.
