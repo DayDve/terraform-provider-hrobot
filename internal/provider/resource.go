@@ -30,8 +30,9 @@ func (r *resourceData) Configure(_ context.Context, req resource.ConfigureReques
 // importNumber parses the ID of an import that is a number; what names the number in the error.
 func importNumber(id, what string, diags *diag.Diagnostics) (int64, bool) {
 	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
+	if err != nil || n < 1 {
 		diags.AddError("Invalid import ID", fmt.Sprintf("%q is not %s.", id, what))
+		return 0, false
 	}
-	return n, err == nil
+	return n, true
 }
