@@ -60,9 +60,9 @@ func TestDecodeForm(t *testing.T) {
 			want: map[string]any{"authorized_key": []any{"a", "b"}},
 		},
 		{
-			name: "array given as a plain key",
+			name: "array given as a plain key, left for the schema to refuse",
 			form: "authorized_key=a",
-			want: map[string]any{"authorized_key": []any{"a"}},
+			want: map[string]any{"authorized_key": "a"},
 		},
 		{
 			name: "nested objects in arrays",

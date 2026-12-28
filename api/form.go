@@ -133,9 +133,8 @@ func shape(v any, s *openapi3.Schema) (any, error) {
 
 func shapeArray(v any, items *openapi3.SchemaRef) (any, error) {
 	m, ok := v.(map[string]any)
-	if !ok { // a single plain value, e.g. key=a instead of key[]=a
-		x, err := shape(v, schemaOf(items))
-		return []any{x}, err
+	if !ok { // a plain value, e.g. key=a instead of key[]=a: left for the schema to refuse
+		return v, nil
 	}
 	out := make([]any, len(m))
 	for k, x := range m {
