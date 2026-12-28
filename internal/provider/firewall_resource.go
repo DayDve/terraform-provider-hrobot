@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
@@ -244,12 +243,9 @@ func (r *firewallResource) clear(ctx context.Context, number int) error {
 }
 
 func (r *firewallResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	number, err := strconv.ParseInt(req.ID, 10, 64)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid import ID", fmt.Sprintf("%q is not a server number.", req.ID))
-		return
+	if number, ok := importNumber(req.ID, "a server number", &resp.Diagnostics); ok {
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("server_number"), number)...)
 	}
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("server_number"), number)...)
 }
 
 // rulesFromAPI converts rules Robot reports into a list, keeping the form of addresses of

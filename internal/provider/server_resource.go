@@ -651,12 +651,11 @@ func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest,
 // ImportState takes over a server by its number. A cancelled server is refused: Terraform
 // would only watch it disappear.
 func (r *serverResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	number, err := strconv.Atoi(req.ID)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid import ID", fmt.Sprintf("%q is not a server number.", req.ID))
+	number, ok := importNumber(req.ID, "a server number", &resp.Diagnostics)
+	if !ok {
 		return
 	}
-	s, err := r.client.Server(ctx, number)
+	s, err := r.client.Server(ctx, int(number))
 	switch {
 	case err != nil:
 		resp.Diagnostics.AddError("Failed to read servers", err.Error())
@@ -669,5 +668,5 @@ func (r *serverResource) ImportState(ctx context.Context, req resource.ImportSta
 			fmt.Sprintf("Server %d is cancelled. Withdraw the cancellation in Robot before importing it.", number))
 		return
 	}
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("server_number"), int64(number))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("server_number"), number)...)
 }
