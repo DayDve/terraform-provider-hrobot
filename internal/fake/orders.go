@@ -1,7 +1,6 @@
 package fake
 
 import (
-	"cmp"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -73,16 +72,14 @@ func (s *servers) order(w http.ResponseWriter, r *http.Request) {
 	if location == "" && len(p.Locations) == 1 {
 		location = p.Locations[0]
 	}
-	dist := r.PostFormValue("dist")
-	if field := s.invalidOrder(r, p.Addons, slices.Contains(p.Locations, location),
-		dist == "" || slices.Contains(p.Dists, dist)); field != "" {
+	if field := s.invalidOrder(r, p.Addons, slices.Contains(p.Locations, location)); field != "" {
 		writeInvalid(w, field)
 		return
 	}
 	s.place(w, r, &transaction{
 		Product: transactionProduct{
 			ID: p.ID, Name: p.Name, Description: p.Description, Traffic: p.Traffic, Location: location,
-			Dist: new(cmp.Or(dist, rescueSystem)), Lang: new("en"),
+			Dist: new(rescueSystem), Lang: new("en"),
 		},
 		server: Server{Product: variant.ReplaceAllString(p.ID, ""), DC: location + "-DC1", Traffic: p.Traffic, ResetTypes: p.ResetTypes},
 	})
@@ -101,7 +98,7 @@ func (s *servers) marketOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := s.lots[i]
-	if field := s.invalidOrder(r, l.Addons, true, r.PostFormValue("dist") == ""); field != "" {
+	if field := s.invalidOrder(r, l.Addons, true); field != "" {
 		writeInvalid(w, field)
 		return
 	}
@@ -116,14 +113,12 @@ func (s *servers) marketOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 // invalidOrder returns the first parameter of an order that is not offered.
-func (s *servers) invalidOrder(r *http.Request, addons []Addon, locationOffered, distOffered bool) string {
+func (s *servers) invalidOrder(r *http.Request, addons []Addon, locationOffered bool) string {
 	switch {
 	case !locationOffered:
 		return "location"
 	case !validAddons(addons, r.PostForm["addon[]"]):
 		return "addon"
-	case !distOffered:
-		return "dist"
 	case !s.keys.haveAll(r.PostForm["authorized_key[]"]):
 		return "authorized_key"
 	}

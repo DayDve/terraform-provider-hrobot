@@ -278,7 +278,8 @@ paths:
       summary: Order a server
       description: >-
         20 orders per day. A key or a password is required; password and comment are not sent.
-        A comment would send the order to manual processing.
+        A comment would send the order to manual processing. dist and lang are not sent either:
+        the image is installed after the delivery.
       requestBody:
         required: true
         content:
@@ -298,11 +299,6 @@ paths:
                   type: array
                   items:
                     type: string
-                dist:
-                  description: Image to install; without it the server is delivered in the rescue system.
-                  type: string
-                lang:
-                  type: string
                 authorized_key:
                   description: >-
                     Fingerprints of keys stored in Robot; missing or unknown keys are a 400
