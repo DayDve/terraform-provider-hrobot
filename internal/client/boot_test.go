@@ -16,7 +16,7 @@ func TestLastInstallation(t *testing.T) {
 				{"key":{"fingerprint":"abc","type":"ED25519","size":256}},
 				{"key":{"fingerprint":"def","type":"RSA","size":3072}}]}}`)(w, r)
 		default:
-			respond(http.StatusOK, `[]`)(w, r)
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 	})
 
