@@ -18,12 +18,12 @@ type rdnsEntry struct {
 // and the IPv6 subnet (a /64) of each. A main address starts with the PTR Hetzner sets up;
 // changed entries are kept by address, a deleted one as "".
 type rdns struct {
-	*servers
-	ptrs map[netip.Addr]string
+	account *servers // guards ptrs with its lock
+	ptrs    map[netip.Addr]string
 }
 
 func (s *servers) registerRDNS(mux *http.ServeMux) {
-	d := &rdns{servers: s, ptrs: map[netip.Addr]string{}}
+	d := &rdns{account: s, ptrs: map[netip.Addr]string{}}
 	mux.HandleFunc("GET /rdns/{ip}", d.serve(d.get))
 	mux.HandleFunc("POST /rdns/{ip}", d.serve(d.set))
 	mux.HandleFunc("DELETE /rdns/{ip}", d.serve(func(w http.ResponseWriter, _ *http.Request, a netip.Addr) {
@@ -44,10 +44,10 @@ func (d *rdns) entry(a netip.Addr) (rdnsEntry, bool) {
 // serve answers for the address of the request, if it is one of the account.
 func (d *rdns) serve(answer func(http.ResponseWriter, *http.Request, netip.Addr)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		d.mu.Lock()
-		defer d.mu.Unlock()
+		d.account.mu.Lock()
+		defer d.account.mu.Unlock()
 		a, err := netip.ParseAddr(r.PathValue("ip"))
-		if err != nil || !d.ownsAddr(a) {
+		if err != nil || !d.account.ownsAddr(a) {
 			api.WriteError(w, http.StatusNotFound, "IP_NOT_FOUND", fmt.Sprintf("The IP address %s was not found", r.PathValue("ip")))
 			return
 		}

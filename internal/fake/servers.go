@@ -52,14 +52,15 @@ func WithServers(servers ...Server) Option {
 	return func(o *options) { o.servers = append(o.servers, servers...) }
 }
 
-// WithDeliveryAfter makes ordered servers ready on the given read of their order, and
-// a reset server take its boot jobs on the given read of them (2 by default, so that
-// waiting is exercised).
+// WithDeliveryAfter sets after how many reads (2 by default, so that waiting is exercised)
+// what Robot works on is done: an ordered server is ready, a reset server takes its boot
+// jobs, a server joins or leaves a vSwitch, a firewall change is applied.
 func WithDeliveryAfter(reads int) Option {
 	return func(o *options) { o.deliveryAfter = reads }
 }
 
-// servers serves the servers of the account, their cancellation and orders.
+// servers is the fake account: its servers and everything that hangs on them (orders, boot
+// jobs, vSwitches, firewalls, reverse DNS), behind one lock.
 type servers struct {
 	mu            sync.Mutex
 	list          []Server // by number
