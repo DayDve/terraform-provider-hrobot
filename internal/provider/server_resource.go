@@ -329,7 +329,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	case state.imported(): // the order is taken from the configuration
 		plan.planImported(ctx, state, &resp.Diagnostics)
 		r.planBoot(ctx, p, config.base(), state.base(), false, &resp.Diagnostics)
-	case plan.planChange(state, resp):
+	case plan.planChange(state, resp): // Terraform plans the new server again, without the state, as an order
 		r.checkCancel(state.base(), &resp.Diagnostics)
 		r.require(envAllowOrder, "Server ordering not allowed", "This plan replaces a server, which costs money.", &resp.Diagnostics)
 	default:

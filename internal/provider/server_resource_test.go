@@ -129,6 +129,18 @@ func TestAccServerResource(t *testing.T) {
   name = "db"`),
 				ExpectError: regexp.MustCompile(`Addons cannot be changed`),
 			},
+			{ // a replacement is planned again as an order
+				Config: config(provider, `location = "HEL1"
+  dist = "Windows"`),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Image not offered`),
+			},
+			{
+				Config: config(provider, `location = "HEL1"
+  boot = "normal"`),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Boot differs from the order`),
+			},
 			{
 				Config: config(provider, `location = "HEL1"
   name = "db"`),
