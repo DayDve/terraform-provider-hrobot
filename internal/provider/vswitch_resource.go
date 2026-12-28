@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -66,11 +65,9 @@ var (
 	vswitchSubnetType = types.ObjectType{AttrTypes: map[string]attr.Type{
 		"ip": types.StringType, "mask": types.Int64Type, "gateway": types.StringType,
 	}}
-	vswitchCloudNetworkType = types.ObjectType{AttrTypes: func() map[string]attr.Type {
-		attrs := maps.Clone(vswitchSubnetType.AttrTypes)
-		attrs["id"] = types.Int64Type
-		return attrs
-	}()}
+	vswitchCloudNetworkType = types.ObjectType{AttrTypes: map[string]attr.Type{
+		"id": types.Int64Type, "ip": types.StringType, "mask": types.Int64Type, "gateway": types.StringType,
+	}}
 )
 
 // Descriptions the resource and the data source share.

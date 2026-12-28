@@ -2,8 +2,10 @@ package provider
 
 import (
 	"context"
+	"maps"
 	"net/netip"
 	"regexp"
+	"slices"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -104,8 +106,8 @@ func (firewallRuleValidator) ValidateObject(ctx context.Context, req validator.O
 	versionKnown, protocolKnown := !r.IPVersion.IsUnknown(), !r.Protocol.IsUnknown()
 	// failSet fails the attributes set, if bad.
 	failSet := func(bad bool, summary, detail string, attrs map[string]types.String) {
-		for attr, v := range attrs {
-			if bad && !v.IsNull() {
+		for _, attr := range slices.Sorted(maps.Keys(attrs)) {
+			if bad && !attrs[attr].IsNull() {
 				resp.Diagnostics.AddAttributeError(req.Path.AtName(attr), summary, detail)
 			}
 		}

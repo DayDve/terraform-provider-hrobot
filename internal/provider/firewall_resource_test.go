@@ -2,6 +2,7 @@ package provider
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -139,18 +140,10 @@ func TestAccFirewallRuleLimits(t *testing.T) {
 			step(`{ dst_port = "80-", action = "accept" }`, `ports or port ranges`),
 			step(`{ ip_version = "ipv4", protocol = "icmp", dst_port = "80", action = "accept" }`, `Port without TCP or UDP`),
 			{
-				Config:      firewallConfig(provider, `input = [`+repeat(`{ action = "accept" },`, 11)+`]`),
+				Config:      firewallConfig(provider, `input = [`+strings.Repeat(`{ action = "accept" },`, 11)+`]`),
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`at most 10`),
 			},
 		}}
 	}, fake.WithServers(fake.Server{Number: 1}))
-}
-
-func repeat(s string, n int) string {
-	out := ""
-	for range n {
-		out += s
-	}
-	return out
 }
