@@ -9,6 +9,7 @@ linters:
     - exhaustive
     - funlen
     - gocognit
+    - goheader
     - goconst
     - gocritic
     - gosec
@@ -29,6 +30,16 @@ linters:
       statements: 40
     gocognit:
       min-complexity: 15
+    goheader:
+      values:
+        regexp:
+          year: 20\d\d
+      template: |-
+        Copyright (c) {{ year }} Vitaliy Elin
+        SPDX-License-Identifier: MPL-2.0
+    misspell:
+      ignore-rules:
+        - vitaliy # the author's name
     nestif:
       min-complexity: 4
     nolintlint:

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Vitaliy Elin
+// SPDX-License-Identifier: MPL-2.0
+
 package provider
 
 import (

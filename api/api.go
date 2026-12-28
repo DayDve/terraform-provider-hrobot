@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Vitaliy Elin
+// SPDX-License-Identifier: MPL-2.0
+
 // Package api embeds the OpenAPI description of the Robot webservice endpoints
 // the provider uses and validates HTTP traffic against it: in front of the fake and
 // in front of the real API in acceptance tests.

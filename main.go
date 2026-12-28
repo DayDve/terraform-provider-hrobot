@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Vitaliy Elin
+// SPDX-License-Identifier: MPL-2.0
+
 // Command terraform-provider-hrobot is the Terraform provider for the Hetzner Robot webservice.
 package main
 
