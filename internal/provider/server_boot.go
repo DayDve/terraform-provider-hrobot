@@ -76,13 +76,15 @@ func delivered(m *managedServer) *managedServer {
 }
 
 // oneShot ends the description of an attribute that triggers an action on a delivered server.
-func oneShot(env string) string {
-	return " On a delivered server a change needs `" + env + "=true`; without it the plan keeps the value in the " +
-		"state, with a warning. Left out of the configuration, it keeps the value last applied."
+// The state lacks dist and boot after import: nullable says the attribute is one of them.
+func oneShot(env string, nullable bool) string {
+	s := " On a delivered server a change needs `" + env + "=true`; without it the plan keeps the value in the " +
+		"state, with a warning"
+	if nullable {
+		s += ", or fails where the state has none, as after import"
+	}
+	return s + ". Left out of the configuration, it keeps the value last applied."
 }
-
-// noneToKeep ends the descriptions of dist and boot, which the state lacks after import.
-const noneToKeep = " Where the state has no value to keep, as after import, the plan fails instead."
 
 // serverBootAttributes describe the one-shot installation and boot of a server.
 func serverBootAttributes() map[string]schema.Attribute {
@@ -92,7 +94,7 @@ func serverBootAttributes() map[string]schema.Attribute {
 				"apart from `Rescue system`: leave `dist` out for it). It is installed once the server is delivered, " +
 				"within the create timeout; an installation that create could not finish is done by the next apply, " +
 				"with no switch needed. Without `dist` the server stays in the rescue system it is delivered in. " +
-				"Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall) + noneToKeep,
+				"Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall, true),
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.NoneOf(rescueSystem)},
@@ -101,14 +103,14 @@ func serverBootAttributes() map[string]schema.Attribute {
 			MarkdownDescription: "`normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it " +
 				"is `normal` with a `dist` and `rescue` without one. Changing it, like installing, resets the server " +
 				"by hardware, without shutting the system down, and drops boot jobs armed in the web interface." +
-				oneShot(envAllowReset) + noneToKeep,
+				oneShot(envAllowReset, true),
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.OneOf(bootNormal, bootRescue)},
 		},
 		"install_count": schema.Int64Attribute{
 			MarkdownDescription: "Raising it installs `dist` again: **the disks are wiped**. It cannot be lowered, so " +
-				"that rolling back a configuration never reinstalls." + oneShot(envAllowReinstall),
+				"that rolling back a configuration never reinstalls." + oneShot(envAllowReinstall, false),
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.Int64{int64validator.AtLeast(0)},
@@ -117,9 +119,9 @@ func serverBootAttributes() map[string]schema.Attribute {
 			MarkdownDescription: "SSH host key fingerprints of the system Robot installed last, by key type (`RSA`, " +
 				"`ECDSA`, `ED25519`): SHA256 in base64, as `ssh-keygen -l` prints them after `SHA256:`. Robot " +
 				"reports no public keys: compare the host key the server offers on the first SSH connection with " +
-				"these. Null without `dist`. Robot may report them only after the apply that installs, and then a " +
-				"refresh fills them in. An installation in the web interface updates them; a system installed by " +
-				"`installimage`, or given new host keys, is not seen.",
+				"these. Null without `dist`. Right after the apply that installs they may be null or empty, if Robot " +
+				"reports them late: a refresh fills them in. With `dist` in the state, an installation in the web " +
+				"interface updates them; a system installed by `installimage`, or given new host keys, is not seen.",
 			ElementType:   types.StringType,
 			Computed:      true,
 			PlanModifiers: []planmodifier.Map{mapplanmodifier.UseStateForUnknown()},

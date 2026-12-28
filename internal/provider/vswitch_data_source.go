@@ -38,14 +38,14 @@ func (d *vswitchDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 		MarkdownDescription: "A vSwitch, found by its ID or its name.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.Int64Attribute{
-				MarkdownDescription: "ID of the vSwitch. Set it or `name`.",
+				MarkdownDescription: "ID of the vSwitch. Exactly one of `id` and `name` is needed.",
 				Optional:            true,
 				Computed:            true,
 				Validators:          []validator.Int64{int64validator.AtLeast(1)},
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "Name of the vSwitch. Set it or `id`; looking a vSwitch up by name requires the " +
-					"name to be unique.",
+				MarkdownDescription: "Name of the vSwitch, which has to be unique to look the vSwitch up by. " +
+					"Exactly one of `id` and `name` is needed.",
 				Optional: true,
 				Computed: true,
 			},

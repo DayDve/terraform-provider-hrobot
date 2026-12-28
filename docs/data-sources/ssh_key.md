@@ -24,8 +24,8 @@ data "hrobot_ssh_key" "admin" {
 
 ### Optional
 
-- `fingerprint` (String) MD5 fingerprint of the key. Set it or `name`.
-- `name` (String) Name of the key in Robot. Set it or `fingerprint`; looking a key up by name requires the name to be unique.
+- `fingerprint` (String) MD5 fingerprint of the key. Exactly one of `fingerprint` and `name` is needed.
+- `name` (String) Name of the key in Robot. It has to be unique to look the key up by. Exactly one of `fingerprint` and `name` is needed.
 
 ### Read-Only
 

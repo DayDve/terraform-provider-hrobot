@@ -73,6 +73,13 @@ var (
 	}}
 )
 
+// vswitchConnectDescription describes the servers of the resource.
+const vswitchConnectDescription = "Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; " +
+	"none when left out, so an imported vSwitch loses its servers unless they are listed. A server ordered by an " +
+	"earlier apply and not delivered yet (`server_number` null) fails the plan. Apply waits until Robot has " +
+	"connected and disconnected them, and fails for a server Robot failed to connect: after an update the next " +
+	"plan connects it again; after create the vSwitch is tainted, and the next apply replaces it."
+
 // Descriptions the resource and the data source share.
 const (
 	vswitchServersDescription = "Numbers of the servers in the vSwitch. A server Robot failed to connect is not " +
@@ -155,16 +162,12 @@ func (r *vswitchResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 				Validators: []validator.Int64{int64validator.Between(4000, 4091)},
 			},
 			"servers": schema.SetAttribute{
-				MarkdownDescription: "Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; " +
-					"none when left out, so an imported vSwitch loses its servers unless they are listed. A server " +
-					"not delivered yet fails the plan. Apply waits until Robot has connected and disconnected them, " +
-					"and fails for a server Robot failed to connect: after an update the next plan connects it again, " +
-					"after create the vSwitch is tainted and the next apply replaces it.",
-				ElementType: types.Int64Type,
-				Optional:    true,
-				Computed:    true,
-				Default:     setdefault.StaticValue(types.SetValueMust(types.Int64Type, []attr.Value{})),
-				Validators:  []validator.Set{setvalidator.ValueInt64sAre(int64validator.AtLeast(1))},
+				MarkdownDescription: vswitchConnectDescription,
+				ElementType:         types.Int64Type,
+				Optional:            true,
+				Computed:            true,
+				Default:             setdefault.StaticValue(types.SetValueMust(types.Int64Type, []attr.Value{})),
+				Validators:          []validator.Set{setvalidator.ValueInt64sAre(int64validator.AtLeast(1))},
 			},
 			"cancelled": schema.BoolAttribute{
 				MarkdownDescription: vswitchCancelledDescription,

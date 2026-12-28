@@ -41,8 +41,8 @@ func (d *sshKeyDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 func sshKeyDataSourceAttributes(lookup bool) map[string]schema.Attribute {
 	fingerprint, name := "MD5 fingerprint of the key.", "Name of the key in Robot."
 	if lookup {
-		fingerprint += " Set it or `name`."
-		name += " Set it or `fingerprint`; looking a key up by name requires the name to be unique."
+		fingerprint += " Exactly one of `fingerprint` and `name` is needed."
+		name += " It has to be unique to look the key up by. Exactly one of `fingerprint` and `name` is needed."
 	}
 	return map[string]schema.Attribute{
 		"fingerprint": schema.StringAttribute{

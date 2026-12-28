@@ -183,9 +183,10 @@ func (r *serverResource) Schema(ctx context.Context, _ resource.SchemaRequest, r
 	resp.Schema = schema.Schema{
 		MarkdownDescription: r.description + " Ordering costs money and needs `" + envAllowOrder + "=true` in the " +
 			"environment, and ordering enabled in Robot; destroying cancels the server and needs `" + envAllowCancel +
-			"=true`. Without them the plan fails. Installing on and resetting a delivered server need `" +
-			envAllowReinstall + "=true` and `" + envAllowReset + "=true`; without them the plan keeps `dist`, `boot` " +
-			"and `install_count` as in the state, with a warning. An order not delivered yet cannot be destroyed: " +
+			"=true`. Without them the plan fails. Installing an image on a delivered server needs `" +
+			envAllowReinstall + "=true`, resetting it `" + envAllowReset + "=true`; without them the plan keeps " +
+			"`dist`, `boot` and `install_count` as in the state, with a warning, or fails where the state has none, " +
+			"as after import. An order not delivered yet cannot be destroyed: " +
 			"Robot cancels no orders. To stop managing a server without cancelling it, use a `removed` block. Import " +
 			"with the server number as the ID; a cancelled server cannot be imported.",
 		Attributes: attributes,

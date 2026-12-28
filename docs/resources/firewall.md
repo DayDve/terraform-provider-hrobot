@@ -3,12 +3,12 @@
 page_title: "hrobot_firewall Resource - hrobot"
 subcategory: ""
 description: |-
-  The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one set up otherwise, which is to be imported: one with rules other than accepting everything (even while disabled), or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no longer filtered. Import with the server number as the ID.
+  The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass. Creating replaces it, but fails for one set up otherwise, which is to be imported instead: one with rules other than accepting everything (even while disabled), active without rules for a direction, or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no longer filtered. Import with the server number as the ID.
 ---
 
 # hrobot_firewall (Resource)
 
-The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one set up otherwise, which is to be imported: one with rules other than accepting everything (even while disabled), or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no longer filtered. Import with the server number as the ID.
+The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass. Creating replaces it, but fails for one set up otherwise, which is to be imported instead: one with rules other than accepting everything (even while disabled), active without rules for a direction, or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no longer filtered. Import with the server number as the ID.
 
 ## Example Usage
 

@@ -39,7 +39,7 @@ resource "hcloud_network_subnet" "robot" {
 
 ### Optional
 
-- `servers` (Set of Number) Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; none when left out, so an imported vSwitch loses its servers unless they are listed. A server not delivered yet fails the plan. Apply waits until Robot has connected and disconnected them, and fails for a server Robot failed to connect: after an update the next plan connects it again, after create the vSwitch is tainted and the next apply replaces it.
+- `servers` (Set of Number) Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; none when left out, so an imported vSwitch loses its servers unless they are listed. A server ordered by an earlier apply and not delivered yet (`server_number` null) fails the plan. Apply waits until Robot has connected and disconnected them, and fails for a server Robot failed to connect: after an update the next plan connects it again; after create the vSwitch is tainted, and the next apply replaces it.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only

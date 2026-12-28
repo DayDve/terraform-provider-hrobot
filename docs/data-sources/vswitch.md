@@ -24,8 +24,8 @@ data "hrobot_vswitch" "lan" {
 
 ### Optional
 
-- `id` (Number) ID of the vSwitch. Set it or `name`.
-- `name` (String) Name of the vSwitch. Set it or `id`; looking a vSwitch up by name requires the name to be unique.
+- `id` (Number) ID of the vSwitch. Exactly one of `id` and `name` is needed.
+- `name` (String) Name of the vSwitch, which has to be unique to look the vSwitch up by. Exactly one of `id` and `name` is needed.
 
 ### Read-Only
 
