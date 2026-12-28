@@ -70,16 +70,17 @@ func (d *serverProductsDataSource) Schema(_ context.Context, _ datasource.Schema
 					"name":        computedString("Product name, e.g. `Dedicated Server AX42-1`."),
 					"description": computedStrings("Hardware, one item per line."),
 					"traffic":     computedString("Included traffic, e.g. `unlimited`."),
-					"dists":       computedStrings("Images Hetzner can install, e.g. `Debian 13 base`."),
-					"locations":   computedStrings("Locations the product can be ordered in, e.g. `FSN1`."),
+					"dists": computedStrings("Images Hetzner can install, e.g. `Debian 13 base`, and `Rescue system`, " +
+						"which a server gets by leaving `dist` out."),
+					"locations": computedStrings("Locations the product can be ordered in, e.g. `FSN1`."),
 					"addons": schema.ListNestedAttribute{
 						MarkdownDescription: "Addons that can be ordered with the product.",
 						Computed:            true,
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 							"id":   computedString("Addon ID, e.g. `primary_ipv4`."),
 							"name": computedString("Addon name."),
-							"min":  computedInt64("Minimum amount."),
-							"max":  computedInt64("Maximum amount."),
+							"min":  computedInt64("How many times an order has to list the addon at least."),
+							"max":  computedInt64("How many times an order can list the addon at most."),
 						}},
 					},
 				}},

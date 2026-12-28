@@ -46,7 +46,8 @@ func standardOrderAttributes() map[string]schema.Attribute {
 		},
 		"location": schema.StringAttribute{
 			MarkdownDescription: "Location to order in, e.g. `FSN1`; required for products offered at several " +
-				"locations. Changing it replaces the server.",
+				"locations. Changing it to another location than the server is in replaces the server; leaving it " +
+				"out after the order does not.",
 			Optional: true,
 		},
 	}

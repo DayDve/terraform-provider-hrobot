@@ -72,27 +72,31 @@ func delivered(m *managedServer) *managedServer {
 	return &d
 }
 
+// oneShot ends the description of an attribute that triggers an action on a delivered server.
 func oneShot(env string) string {
-	return " Applied only with `" + env + "=true`, otherwise ignored with a warning; removed from the " +
-		"configuration, the last value applied stays in state."
+	return " On a delivered server a change needs `" + env + "=true`; without it the plan keeps the value in the " +
+		"state, with a warning, and fails if the state has none (after import). Left out of the configuration, it " +
+		"keeps the value last applied."
 }
 
 // serverBootAttributes describe the one-shot installation and boot of a server.
 func serverBootAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"dist": schema.StringAttribute{
-			MarkdownDescription: "Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`): " +
-				"installed once the server is delivered, within the create timeout; an installation create could not " +
-				"finish is done by the next apply. Without one the server stays in the rescue system it is delivered " +
-				"in. Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall),
+			MarkdownDescription: "Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`, " +
+				"apart from `Rescue system`: leave `dist` out for it). It is installed once the server is delivered, " +
+				"within the create timeout; an installation that create could not finish is done by the next apply, " +
+				"with no switch needed. Without `dist` the server stays in the rescue system it is delivered in. " +
+				"Changing it reinstalls the server: **the disks are wiped**." + oneShot(envAllowReinstall),
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.NoneOf(rescueSystem)},
 		},
 		"boot": schema.StringAttribute{
 			MarkdownDescription: "`normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it " +
-				"is `normal` with a `dist` and `rescue` without one. Changing it resets the server, like the reset " +
-				"button of the web interface." + oneShot(envAllowReset),
+				"is `normal` with a `dist` and `rescue` without one. Changing it, like installing, resets the server " +
+				"by hardware, without shutting the system down, and drops boot jobs armed in the web interface." +
+				oneShot(envAllowReset),
 			Optional:   true,
 			Computed:   true,
 			Validators: []validator.String{stringvalidator.OneOf(bootNormal, bootRescue)},
@@ -107,8 +111,10 @@ func serverBootAttributes() map[string]schema.Attribute {
 		"host_key_fingerprints": schema.MapAttribute{
 			MarkdownDescription: "SSH host key fingerprints of the system Robot installed last, by key type (`RSA`, " +
 				"`ECDSA`, `ED25519`): SHA256 in base64, as `ssh-keygen -l` prints them after `SHA256:`. Robot " +
-				"reports no public keys: check the keys a first connection is offered against these. Null until " +
-				"Terraform installs an image. A system installed by `installimage`, or given new host keys, is not seen.",
+				"reports no public keys: compare the host key the server offers on the first SSH connection with " +
+				"these. Null without `dist`. Robot may report them only after the apply that installs, and then a " +
+				"refresh fills them in. An installation in the web interface updates them; a system installed by " +
+				"`installimage`, or given new host keys, is not seen.",
 			ElementType:   types.StringType,
 			Computed:      true,
 			PlanModifiers: []planmodifier.Map{mapplanmodifier.UseStateForUnknown()},

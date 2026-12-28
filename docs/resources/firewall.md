@@ -3,12 +3,12 @@
 page_title: "hrobot_firewall Resource - hrobot"
 subcategory: ""
 description: |-
-  The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one that filters anything, which is to be imported. Destroying clears the configuration: the server is no longer filtered. Import with the server number as the ID.
+  The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one set up otherwise, which is to be imported: one with rules other than accepting everything (even while disabled), or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no longer filtered. Import with the server number as the ID.
 ---
 
 # hrobot_firewall (Resource)
 
-The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one that filters anything, which is to be imported. Destroying clears the configuration: the server is no longer filtered. Import with the server number as the ID.
+The firewall of a dedicated server, filtering at its switch port, vSwitch traffic included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one set up otherwise, which is to be imported: one with rules other than accepting everything (even while disabled), or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no longer filtered. Import with the server number as the ID.
 
 ## Example Usage
 
@@ -32,7 +32,7 @@ resource "hrobot_firewall" "app" {
 
 ### Required
 
-- `server_number` (Number) Number of the server.
+- `server_number` (Number) Number of the server. Changing it replaces the resource.
 
 ### Optional
 
@@ -53,12 +53,12 @@ Required:
 Optional:
 
 - `dst_ip` (String) IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24`; needs `ip_version = "ipv4"`.
-- `dst_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`.
+- `dst_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`; needs `protocol` to be `tcp`, `udp` or left out.
 - `ip_version` (String) `ipv4` or `ipv6`; null for both.
 - `name` (String) Name of the rule.
 - `protocol` (String) `tcp`, `udp`, `gre`, `icmp`, `ipip`, `ah` or `esp`; needs `ip_version`. ICMPv6 always passes: `icmp` filters IPv4 only.
 - `src_ip` (String) IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24`; needs `ip_version = "ipv4"`.
-- `src_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`.
+- `src_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`; needs `protocol` to be `tcp`, `udp` or left out.
 - `tcp_flags` (String) TCP flags `syn`, `ack`, `fin`, `rst`, `psh`, `urg`, combined with `|` (any) or `&` (all); needs `protocol = "tcp"`.
 
 
@@ -72,12 +72,12 @@ Required:
 Optional:
 
 - `dst_ip` (String) IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24`; needs `ip_version = "ipv4"`.
-- `dst_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`.
+- `dst_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`; needs `protocol` to be `tcp`, `udp` or left out.
 - `ip_version` (String) `ipv4` or `ipv6`; null for both.
 - `name` (String) Name of the rule.
 - `protocol` (String) `tcp`, `udp`, `gre`, `icmp`, `ipip`, `ah` or `esp`; needs `ip_version`. ICMPv6 always passes: `icmp` filters IPv4 only.
 - `src_ip` (String) IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24`; needs `ip_version = "ipv4"`.
-- `src_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`.
+- `src_port` (String) Port, range or comma-separated list of them, e.g. `32768-65535`; needs `protocol` to be `tcp`, `udp` or left out.
 - `tcp_flags` (String) TCP flags `syn`, `ack`, `fin`, `rst`, `psh`, `urg`, combined with `|` (any) or `&` (all); needs `protocol = "tcp"`.
 
 

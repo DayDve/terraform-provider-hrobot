@@ -76,11 +76,12 @@ func (r *firewallResource) Schema(ctx context.Context, _ resource.SchemaRequest,
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "The firewall of a dedicated server, filtering at its switch port, vSwitch traffic " +
 			"included. Robot sets up a firewall that lets everything pass: creating replaces it, but fails for one " +
-			"that filters anything, which is to be imported. Destroying clears the configuration: the server is no " +
+			"set up otherwise, which is to be imported: one with rules other than accepting everything (even while " +
+			"disabled), or filtering IPv6. Destroying clears the rules and disables the firewall: the server is no " +
 			"longer filtered. Import with the server number as the ID.",
 		Attributes: map[string]schema.Attribute{
 			"server_number": schema.Int64Attribute{
-				MarkdownDescription: "Number of the server.",
+				MarkdownDescription: "Number of the server. Changing it replaces the resource.",
 				Required:            true,
 				Validators:          []validator.Int64{int64validator.AtLeast(1)},
 				PlanModifiers:       []planmodifier.Int64{int64planmodifier.RequiresReplace()},

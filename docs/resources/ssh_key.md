@@ -3,12 +3,12 @@
 page_title: "hrobot_ssh_key Resource - hrobot"
 subcategory: ""
 description: |-
-  An SSH public key stored in Robot. Keys are used for OS installations and the rescue system. Import with the fingerprint as the ID.
+  An SSH public key stored in Robot. Keys are used for OS installations and the rescue system. Creating fails for a key Robot already has, which is to be imported. Import with the fingerprint as the ID.
 ---
 
 # hrobot_ssh_key (Resource)
 
-An SSH public key stored in Robot. Keys are used for OS installations and the rescue system. Import with the fingerprint as the ID.
+An SSH public key stored in Robot. Keys are used for OS installations and the rescue system. Creating fails for a key Robot already has, which is to be imported. Import with the fingerprint as the ID.
 
 ## Example Usage
 
@@ -24,8 +24,8 @@ resource "hrobot_ssh_key" "me" {
 
 ### Required
 
-- `name` (String) Name of the key in Robot.
-- `public_key` (String) Public key in OpenSSH format, e.g. `file("~/.ssh/id_ed25519.pub")`. The comment and whitespace are ignored; a different key replaces the resource.
+- `name` (String) Name of the key in Robot, changed in place. Robot does not keep names unique.
+- `public_key` (String) One public key in OpenSSH format, without `authorized_keys` options, e.g. `file("~/.ssh/id_ed25519.pub")`. The comment and whitespace are ignored, and Robot stores no comment; a different key replaces the resource.
 
 ### Read-Only
 

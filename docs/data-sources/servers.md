@@ -37,10 +37,10 @@ output "fsn_servers" {
 Read-Only:
 
 - `cancelled` (Boolean) Whether a cancellation is ordered.
-- `datacenter` (String) Data center, e.g. `FSN1-DC14`.
+- `datacenter` (String) Datacenter, e.g. `FSN1-DC14`.
 - `ips` (List of String) Single IP addresses of the server, the main one included.
 - `ipv4_address` (String) Main IPv4 address; null for IPv6-only servers.
-- `ipv6_network` (String) Main IPv6 network.
+- `ipv6_network` (String) Main IPv6 network, a /64 given without the prefix length, e.g. `2001:db8:1::`.
 - `name` (String) Server name. Robot does not keep names unique.
 - `product` (String) Product, e.g. `AX42` or `Server Auction`.
 - `server_number` (Number) Server number, the ID of the server in Robot.

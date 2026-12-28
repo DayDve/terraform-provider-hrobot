@@ -45,14 +45,15 @@ func (r *rdnsResource) Metadata(_ context.Context, req resource.MetadataRequest,
 
 func (r *rdnsResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "The reverse DNS entry (PTR record) of an IP address of the account. Creating replaces " +
-			"the PTR Hetzner sets up, but fails for one set otherwise, which is to be imported. Destroying restores " +
-			"the PTR Hetzner sets up for IPv4, and deletes the entry of an IPv6 address. Import with the IP address " +
-			"as the ID.",
+		MarkdownDescription: "The reverse DNS entry (PTR record) of an IP address of the account. Creating sets it " +
+			"where there is none, as for most IPv6 addresses, and replaces the PTR Hetzner sets up for an IPv4 " +
+			"address, `static.<reversed address>.clients.your-server.de`; it fails for a PTR set otherwise, which is " +
+			"to be imported. Destroying restores the PTR Hetzner sets up for IPv4, and deletes the entry of an IPv6 " +
+			"address. Import with the IP address as the ID, in any spelling.",
 		Attributes: map[string]schema.Attribute{
 			"ip": schema.StringAttribute{
 				MarkdownDescription: "IP address: IPv4, or any address of an IPv6 subnet of the account, written as " +
-					"Robot writes it (IPv6 compressed, lower case).",
+					"Robot writes it (IPv6 compressed, lower case). Changing it replaces the resource.",
 				Required:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				Validators: []validator.String{addressValidator{
@@ -61,12 +62,12 @@ func (r *rdnsResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 				}},
 			},
 			"ptr": schema.StringAttribute{
-				MarkdownDescription: "Host name the address points to, lower case without a trailing dot, e.g. " +
-					"`app.example.com`.",
+				MarkdownDescription: "Fully qualified host name the address points to, lower case without a trailing " +
+					"dot, e.g. `app.example.com`.",
 				Required: true,
 				Validators: []validator.String{
 					stringvalidator.LengthAtMost(253),
-					stringvalidator.RegexMatches(hostNamePattern, "must be a lower-case host name without a trailing dot"),
+					stringvalidator.RegexMatches(hostNamePattern, "must be a fully qualified lower-case host name without a trailing dot"),
 				},
 			},
 		},

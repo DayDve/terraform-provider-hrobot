@@ -38,7 +38,7 @@ Read-Only:
 
 - `addons` (Attributes List) Addons that can be ordered with the product. (see [below for nested schema](#nestedatt--products--addons))
 - `description` (List of String) Hardware, one item per line.
-- `dists` (List of String) Images Hetzner can install, e.g. `Debian 13 base`.
+- `dists` (List of String) Images Hetzner can install, e.g. `Debian 13 base`, and `Rescue system`, which a server gets by leaving `dist` out.
 - `locations` (List of String) Locations the product can be ordered in, e.g. `FSN1`.
 - `name` (String) Product name, e.g. `Dedicated Server AX42-1`.
 - `traffic` (String) Included traffic, e.g. `unlimited`.
@@ -49,6 +49,6 @@ Read-Only:
 Read-Only:
 
 - `id` (String) Addon ID, e.g. `primary_ipv4`.
-- `max` (Number) Maximum amount.
-- `min` (Number) Minimum amount.
+- `max` (Number) How many times an order can list the addon at most.
+- `min` (Number) How many times an order has to list the addon at least.
 - `name` (String) Addon name.

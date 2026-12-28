@@ -3,12 +3,12 @@
 page_title: "hrobot_rdns Resource - hrobot"
 subcategory: ""
 description: |-
-  The reverse DNS entry (PTR record) of an IP address of the account. Creating replaces the PTR Hetzner sets up, but fails for one set otherwise, which is to be imported. Destroying restores the PTR Hetzner sets up for IPv4, and deletes the entry of an IPv6 address. Import with the IP address as the ID.
+  The reverse DNS entry (PTR record) of an IP address of the account. Creating sets it where there is none, as for most IPv6 addresses, and replaces the PTR Hetzner sets up for an IPv4 address, static.<reversed address>.clients.your-server.de; it fails for a PTR set otherwise, which is to be imported. Destroying restores the PTR Hetzner sets up for IPv4, and deletes the entry of an IPv6 address. Import with the IP address as the ID, in any spelling.
 ---
 
 # hrobot_rdns (Resource)
 
-The reverse DNS entry (PTR record) of an IP address of the account. Creating replaces the PTR Hetzner sets up, but fails for one set otherwise, which is to be imported. Destroying restores the PTR Hetzner sets up for IPv4, and deletes the entry of an IPv6 address. Import with the IP address as the ID.
+The reverse DNS entry (PTR record) of an IP address of the account. Creating sets it where there is none, as for most IPv6 addresses, and replaces the PTR Hetzner sets up for an IPv4 address, `static.<reversed address>.clients.your-server.de`; it fails for a PTR set otherwise, which is to be imported. Destroying restores the PTR Hetzner sets up for IPv4, and deletes the entry of an IPv6 address. Import with the IP address as the ID, in any spelling.
 
 ## Example Usage
 
@@ -30,8 +30,8 @@ resource "hrobot_rdns" "app_v6" {
 
 ### Required
 
-- `ip` (String) IP address: IPv4, or any address of an IPv6 subnet of the account, written as Robot writes it (IPv6 compressed, lower case).
-- `ptr` (String) Host name the address points to, lower case without a trailing dot, e.g. `app.example.com`.
+- `ip` (String) IP address: IPv4, or any address of an IPv6 subnet of the account, written as Robot writes it (IPv6 compressed, lower case). Changing it replaces the resource.
+- `ptr` (String) Fully qualified host name the address points to, lower case without a trailing dot, e.g. `app.example.com`.
 
 ## Import
 

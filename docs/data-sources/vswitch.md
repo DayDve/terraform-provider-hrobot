@@ -24,15 +24,15 @@ data "hrobot_vswitch" "lan" {
 
 ### Optional
 
-- `id` (Number) ID of the vSwitch.
-- `name` (String) Name of the vSwitch. Looking a vSwitch up by name requires the name to be unique.
+- `id` (Number) ID of the vSwitch. Set it or `name`.
+- `name` (String) Name of the vSwitch. Set it or `id`; looking a vSwitch up by name requires the name to be unique.
 
 ### Read-Only
 
 - `cancelled` (Boolean) Whether the vSwitch is cancelled at a later date.
-- `cloud_networks` (List of Object) Hetzner Cloud networks coupled to the vSwitch (in the Hetzner Console or with the `hcloud` provider): `id`, and `ip`, `mask` and `gateway` of the subnet. (see [below for nested schema](#nestedatt--cloud_networks))
+- `cloud_networks` (List of Object) Hetzner Cloud networks coupled to the vSwitch (in the Hetzner Console or with the `hcloud` provider): `id` of the network, and `ip`, `mask` (the prefix length) and `gateway` of its subnet for the vSwitch. (see [below for nested schema](#nestedatt--cloud_networks))
 - `servers` (Set of Number) Numbers of the servers in the vSwitch. A server Robot failed to connect is not counted.
-- `subnets` (List of Object) Subnets ordered for the vSwitch: `ip`, `mask` (prefix length) and `gateway`. (see [below for nested schema](#nestedatt--subnets))
+- `subnets` (List of Object) Subnets ordered for the vSwitch: `ip`, `mask` (the prefix length, e.g. 24) and `gateway`. (see [below for nested schema](#nestedatt--subnets))
 - `vlan` (Number) VLAN ID.
 
 <a id="nestedatt--cloud_networks"></a>

@@ -3,31 +3,32 @@
 page_title: "hrobot_auction_server Resource - hrobot"
 subcategory: ""
 description: |-
-  A dedicated server bought in the server auction. Ordering costs money and needs HROBOT_ALLOW_SERVER_ORDER=true in the environment, destroying cancels the server and needs HROBOT_ALLOW_SERVER_CANCEL=true; without them the plan fails. Installing and resetting need HROBOT_ALLOW_SERVER_REINSTALL=true and HROBOT_ALLOW_SERVER_RESET=true; without them changes of dist, boot and install_count are ignored with a warning. Import with the server number as the ID.
+  A dedicated server ordered from the server auction. Ordering costs money and needs HROBOT_ALLOW_SERVER_ORDER=true in the environment, and ordering enabled in Robot; destroying cancels the server and needs HROBOT_ALLOW_SERVER_CANCEL=true. Without them the plan fails. Installing on and resetting a delivered server need HROBOT_ALLOW_SERVER_REINSTALL=true and HROBOT_ALLOW_SERVER_RESET=true; without them the plan keeps dist, boot and install_count as in the state, with a warning. An order not delivered yet cannot be destroyed: Robot cancels no orders. To stop managing a server without cancelling it, use a removed block. Import with the server number as the ID; a cancelled server cannot be imported.
 ---
 
 # hrobot_auction_server (Resource)
 
-A dedicated server bought in the server auction. Ordering costs money and needs `HROBOT_ALLOW_SERVER_ORDER=true` in the environment, destroying cancels the server and needs `HROBOT_ALLOW_SERVER_CANCEL=true`; without them the plan fails. Installing and resetting need `HROBOT_ALLOW_SERVER_REINSTALL=true` and `HROBOT_ALLOW_SERVER_RESET=true`; without them changes of `dist`, `boot` and `install_count` are ignored with a warning. Import with the server number as the ID.
+A dedicated server ordered from the server auction. Ordering costs money and needs `HROBOT_ALLOW_SERVER_ORDER=true` in the environment, and ordering enabled in Robot; destroying cancels the server and needs `HROBOT_ALLOW_SERVER_CANCEL=true`. Without them the plan fails. Installing on and resetting a delivered server need `HROBOT_ALLOW_SERVER_REINSTALL=true` and `HROBOT_ALLOW_SERVER_RESET=true`; without them the plan keeps `dist`, `boot` and `install_count` as in the state, with a warning. An order not delivered yet cannot be destroyed: Robot cancels no orders. To stop managing a server without cancelling it, use a `removed` block. Import with the server number as the ID; a cancelled server cannot be imported.
 
 ## Example Usage
 
 ```terraform
-# Buying needs HROBOT_ALLOW_SERVER_ORDER=true, destroying HROBOT_ALLOW_SERVER_CANCEL=true.
+# Ordering needs HROBOT_ALLOW_SERVER_ORDER=true, destroying HROBOT_ALLOW_SERVER_CANCEL=true.
 resource "hrobot_ssh_key" "me" {
   name       = "me"
   public_key = file("~/.ssh/id_ed25519.pub")
 }
 
 resource "hrobot_auction_server" "worker" {
-  product_id      = 2345678          # Server AuctionID from https://www.hetzner.com/sb/
+  product_id      = 2345678          # lot ID from https://www.hetzner.com/sb/
   addons          = ["primary_ipv4"] # without it the server has no IPv4 address
   authorized_keys = [hrobot_ssh_key.me.fingerprint]
   dist            = "Ubuntu 24.04 LTS base" # installed after delivery; without it the server stays in the rescue system
   name            = "worker"
 }
 
-# Fingerprints to check the host keys against before the first SSH connection.
+# Fingerprints to check the host keys against before the first SSH connection; if Robot
+# reports them late, a refresh fills them in.
 output "worker_host_keys" {
   value = hrobot_auction_server.worker.host_key_fingerprints
 }
@@ -39,27 +40,27 @@ output "worker_host_keys" {
 ### Required
 
 - `authorized_keys` (Set of String) Fingerprints of SSH keys stored in Robot (see `hrobot_ssh_key`) for every system an action brings up: the one delivered, an installation, the rescue system. Robot orders no server without one. A change alone does nothing: the next action uses it.
-- `product_id` (Number) Server AuctionID of the lot to buy, as the auction page shows it. Used by the order only: once bought, the lot is gone, and a change is ignored with a warning (another server is another resource). Not checked after import.
+- `product_id` (Number) ID of the lot to order, as the server auction shows it. A lot the auction does not list gives a warning, and the order fails if it is sold. Used by the order only: once ordered, the lot is gone, and a change is ignored with a warning (another server is another resource). Not checked after import.
 
 ### Optional
 
-- `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` of its `orderable_addons`). **Without `primary_ipv4` the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` cancels the main IPv4 address and needs `HROBOT_ALLOW_IP_CANCEL=true`, any other change fails the plan.
-- `boot` (String) `normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it is `normal` with a `dist` and `rescue` without one. Changing it resets the server, like the reset button of the web interface. Applied only with `HROBOT_ALLOW_SERVER_RESET=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
-- `cancellation_date` (String) When destroy cancels the server: `now` (the default) or a date like `2026-12-31`, not before the earliest date Robot allows. Like any attribute it takes effect once applied.
-- `dist` (String) Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`): installed once the server is delivered, within the create timeout; an installation create could not finish is done by the next apply. Without one the server stays in the rescue system it is delivered in. Changing it reinstalls the server: **the disks are wiped**. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
-- `install_count` (Number) Raising it installs `dist` again: **the disks are wiped**. It cannot be lowered, so that rolling back a configuration never reinstalls. Applied only with `HROBOT_ALLOW_SERVER_REINSTALL=true`, otherwise ignored with a warning; removed from the configuration, the last value applied stays in state.
+- `addons` (List of String) Addons to order with the server, e.g. `primary_ipv4`, each as often as the product needs it (`min` and `max` of its `addons` in `hrobot_server_products`). **Without `primary_ipv4` the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` cancels the main IPv4 address and needs `HROBOT_ALLOW_IP_CANCEL=true`; any other change fails the plan. When the address is cancelled outside Terraform, the state drops `primary_ipv4`, and plans fail until the configuration drops it too.
+- `boot` (String) `normal`, or `rescue` for the rescue system with `authorized_keys`. After the order it is `normal` with a `dist` and `rescue` without one. Changing it, like installing, resets the server by hardware, without shutting the system down, and drops boot jobs armed in the web interface. On a delivered server a change needs `HROBOT_ALLOW_SERVER_RESET=true`; without it the plan keeps the value in the state, with a warning, and fails if the state has none (after import). Left out of the configuration, it keeps the value last applied.
+- `cancellation_date` (String) When destroy cancels the server: `now` (the default: the server is wiped and gone at once) or a date like `2026-12-31`, not before the earliest date Robot allows. Destroy reads it from the state: apply a change before destroying.
+- `dist` (String) Image to install, e.g. `Ubuntu 24.04 LTS base` (`dists` of `hrobot_server_products`, apart from `Rescue system`: leave `dist` out for it). It is installed once the server is delivered, within the create timeout; an installation that create could not finish is done by the next apply, with no switch needed. Without `dist` the server stays in the rescue system it is delivered in. Changing it reinstalls the server: **the disks are wiped**. On a delivered server a change needs `HROBOT_ALLOW_SERVER_REINSTALL=true`; without it the plan keeps the value in the state, with a warning, and fails if the state has none (after import). Left out of the configuration, it keeps the value last applied.
+- `install_count` (Number) Raising it installs `dist` again: **the disks are wiped**. It cannot be lowered, so that rolling back a configuration never reinstalls. On a delivered server a change needs `HROBOT_ALLOW_SERVER_REINSTALL=true`; without it the plan keeps the value in the state, with a warning, and fails if the state has none (after import). Left out of the configuration, it keeps the value last applied.
 - `name` (String) Server name. Robot does not keep names unique. Set after delivery; left as Robot names the server when null.
-- `reserve_location` (Boolean) Whether destroy reserves the location of the server; possible only where Robot offers it.
+- `reserve_location` (Boolean) Whether destroy reserves the location of the server; possible only where Robot offers it. Destroy reads it from the state: apply a change before destroying.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
 - `cancelled` (Boolean) Whether a cancellation is ordered.
-- `datacenter` (String) Data center, e.g. `FSN1-DC14`.
-- `host_key_fingerprints` (Map of String) SSH host key fingerprints of the system Robot installed last, by key type (`RSA`, `ECDSA`, `ED25519`): SHA256 in base64, as `ssh-keygen -l` prints them after `SHA256:`. Robot reports no public keys: check the keys a first connection is offered against these. Null until Terraform installs an image. A system installed by `installimage`, or given new host keys, is not seen.
+- `datacenter` (String) Datacenter, e.g. `FSN1-DC14`.
+- `host_key_fingerprints` (Map of String) SSH host key fingerprints of the system Robot installed last, by key type (`RSA`, `ECDSA`, `ED25519`): SHA256 in base64, as `ssh-keygen -l` prints them after `SHA256:`. Robot reports no public keys: compare the host key the server offers on the first SSH connection with these. Null without `dist`. Robot may report them only after the apply that installs, and then a refresh fills them in. An installation in the web interface updates them; a system installed by `installimage`, or given new host keys, is not seen.
 - `ips` (List of String) Single IP addresses of the server, the main one included.
 - `ipv4_address` (String) Main IPv4 address; null for IPv6-only servers.
-- `ipv6_network` (String) Main IPv6 network.
+- `ipv6_network` (String) Main IPv6 network, a /64 given without the prefix length, e.g. `2001:db8:1::`.
 - `product` (String) Product, e.g. `AX42` or `Server Auction`.
 - `server_number` (Number) Server number, the ID of the server in Robot. Null until the server is delivered.
 - `status` (String) `in process` while the order is pending, then the server status: `ready`, or an installation state while the server is being provisioned.
@@ -90,8 +91,9 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-# The ID is the server number; only servers bought in the auction can be imported.
-# product_id is taken from the configuration as is, addons are checked against the
-# server's IPv4 address. Leave dist and boot out until Terraform is to reinstall or reset it.
+# The ID is the server number; only servers ordered from the auction can be imported.
+# product_id and authorized_keys are taken from the configuration as they are; addons are
+# checked against the server's IPv4 address. Leave dist and boot out until Terraform is to
+# reinstall or reset the server.
 terraform import hrobot_auction_server.worker 123456
 ```

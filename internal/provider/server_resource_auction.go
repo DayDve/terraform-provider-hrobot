@@ -30,7 +30,7 @@ type auctionServerModel struct {
 func NewAuctionServerResource() resource.Resource {
 	return &serverResource{serverKind: serverKind{
 		typeName:    "_auction_server",
-		description: "A dedicated server bought in the server auction.",
+		description: "A dedicated server ordered from the server auction.",
 		orderKind:   client.AuctionOrder,
 		attributes:  auctionOrderAttributes,
 		newModel:    func() serverOrder { return new(auctionServerModel) },
@@ -40,9 +40,10 @@ func NewAuctionServerResource() resource.Resource {
 func auctionOrderAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"product_id": schema.Int64Attribute{
-			MarkdownDescription: "Server AuctionID of the lot to buy, as the auction page shows it. Used by the " +
-				"order only: once bought, the lot is gone, and a change is ignored with a warning (another server " +
-				"is another resource). Not checked after import.",
+			MarkdownDescription: "ID of the lot to order, as the server auction shows it. A lot the auction does not " +
+				"list gives a warning, and the order fails if it is sold. Used by the order only: once ordered, the " +
+				"lot is gone, and a change is ignored with a warning (another server is another resource). Not " +
+				"checked after import.",
 			Required:   true,
 			Validators: []validator.Int64{int64validator.AtLeast(1)},
 		},

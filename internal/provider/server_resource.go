@@ -178,11 +178,13 @@ func (r *serverResource) Schema(ctx context.Context, _ resource.SchemaRequest, r
 	maps.Copy(attributes, serverBootAttributes())
 	maps.Copy(attributes, serverStateAttributes())
 	resp.Schema = schema.Schema{
-		MarkdownDescription: r.description + " Ordering costs money and needs " +
-			"`" + envAllowOrder + "=true` in the environment, destroying cancels the server and needs `" + envAllowCancel +
-			"=true`; without them the plan fails. Installing and resetting need `" + envAllowReinstall + "=true` and `" +
-			envAllowReset + "=true`; without them changes of `dist`, `boot` and `install_count` are ignored with a " +
-			"warning. Import with the server number as the ID.",
+		MarkdownDescription: r.description + " Ordering costs money and needs `" + envAllowOrder + "=true` in the " +
+			"environment, and ordering enabled in Robot; destroying cancels the server and needs `" + envAllowCancel +
+			"=true`. Without them the plan fails. Installing on and resetting a delivered server need `" +
+			envAllowReinstall + "=true` and `" + envAllowReset + "=true`; without them the plan keeps `dist`, `boot` " +
+			"and `install_count` as in the state, with a warning. An order not delivered yet cannot be destroyed: " +
+			"Robot cancels no orders. To stop managing a server without cancelling it, use a `removed` block. Import " +
+			"with the server number as the ID; a cancelled server cannot be imported.",
 		Attributes: attributes,
 		Blocks: map[string]schema.Block{
 			"timeouts": timeouts.Block(ctx, timeouts.Opts{
@@ -198,6 +200,9 @@ func (r *serverResource) Schema(ctx context.Context, _ resource.SchemaRequest, r
 	}
 }
 
+// fromState ends the descriptions of what destroy reads: Terraform gives it the state only.
+const fromState = " Destroy reads it from the state: apply a change before destroying."
+
 var (
 	keepString = []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	keepList   = []planmodifier.List{listplanmodifier.UseStateForUnknown()}
@@ -208,9 +213,11 @@ func serverOrderAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"addons": schema.ListAttribute{
 			MarkdownDescription: "Addons to order with the server, e.g. `primary_ipv4`, each as often as the " +
-				"product needs it (`min` and `max` of its `orderable_addons`). **Without `primary_ipv4` " +
-				"the server has no IPv4 address.** Robot changes no addons after the order: removing `primary_ipv4` " +
-				"cancels the main IPv4 address and needs `" + envAllowIPCancel + "=true`, any other change fails the plan.",
+				"product needs it (`min` and `max` of its `addons` in `hrobot_server_products`). **Without " +
+				"`primary_ipv4` the server has no IPv4 address.** Robot changes no addons after the order: removing " +
+				"`primary_ipv4` cancels the main IPv4 address and needs `" + envAllowIPCancel + "=true`; any other " +
+				"change fails the plan. When the address is cancelled outside Terraform, the state drops " +
+				"`primary_ipv4`, and plans fail until the configuration drops it too.",
 			ElementType: types.StringType,
 			Optional:    true,
 			Computed:    true,
@@ -231,8 +238,8 @@ func serverOrderAttributes() map[string]schema.Attribute {
 			PlanModifiers:       keepString,
 		},
 		"cancellation_date": schema.StringAttribute{
-			MarkdownDescription: "When destroy cancels the server: `now` (the default) or a date like `2026-12-31`, " +
-				"not before the earliest date Robot allows. Like any attribute it takes effect once applied.",
+			MarkdownDescription: "When destroy cancels the server: `now` (the default: the server is wiped and gone " +
+				"at once) or a date like `2026-12-31`, not before the earliest date Robot allows." + fromState,
 			Optional: true,
 			Computed: true,
 			Default:  stringdefault.StaticString("now"),
@@ -240,10 +247,11 @@ func serverOrderAttributes() map[string]schema.Attribute {
 				"must be now or a date like 2026-12-31")},
 		},
 		"reserve_location": schema.BoolAttribute{
-			MarkdownDescription: "Whether destroy reserves the location of the server; possible only where Robot offers it.",
-			Optional:            true,
-			Computed:            true,
-			Default:             booldefault.StaticBool(false),
+			MarkdownDescription: "Whether destroy reserves the location of the server; possible only where Robot " +
+				"offers it." + fromState,
+			Optional: true,
+			Computed: true,
+			Default:  booldefault.StaticBool(false),
 		},
 	}
 }

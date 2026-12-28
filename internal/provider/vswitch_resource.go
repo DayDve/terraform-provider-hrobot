@@ -75,11 +75,12 @@ const (
 	vswitchServersDescription = "Numbers of the servers in the vSwitch. A server Robot failed to connect is not " +
 		"counted."
 	vswitchCancelledDescription = "Whether the vSwitch is cancelled at a later date."
-	vswitchSubnetsDescription   = "Subnets ordered for the vSwitch: `ip`, `mask` (prefix length) and `gateway`."
+	vswitchSubnetsDescription   = "Subnets ordered for the vSwitch: `ip`, `mask` (the prefix length, e.g. 24) and `gateway`."
 	vswitchTimeoutDescription   = "How long to wait for Robot, 15m by default: it locks a vSwitch for a while " +
 		"after every change, and connects and disconnects servers in the background."
 	vswitchCloudDescription = "Hetzner Cloud networks coupled to the vSwitch (in the Hetzner Console or with " +
-		"the `hcloud` provider): `id`, and `ip`, `mask` and `gateway` of the subnet."
+		"the `hcloud` provider): `id` of the network, and `ip`, `mask` (the prefix length) and `gateway` of its " +
+		"subnet for the vSwitch."
 )
 
 // vswitchFromAPI describes a vSwitch read with its servers.
@@ -131,7 +132,8 @@ func (r *vswitchResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 	keep := []planmodifier.List{listplanmodifier.UseStateForUnknown()}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A vSwitch: a VLAN between dedicated servers, and with Hetzner Cloud networks. " +
-			"Destroying cancels it at once. Import with the vSwitch ID.",
+			"Destroying cancels it at once; one cancelled at a later date in Robot just leaves the state, with a " +
+			"warning. Import with the vSwitch ID.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.Int64Attribute{
 				MarkdownDescription: "ID of the vSwitch.",
@@ -144,14 +146,17 @@ func (r *vswitchResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 			},
 			"vlan": schema.Int64Attribute{
 				MarkdownDescription: "VLAN ID, 4000 to 4091. A server cannot be in two vSwitches with the same VLAN. " +
-					"Changed in place: the servers lose each other until their VLAN interfaces are reconfigured.",
+					"Changed in place: the servers cannot reach each other over the vSwitch until their VLAN " +
+					"interfaces are reconfigured.",
 				Required:   true,
 				Validators: []validator.Int64{int64validator.Between(4000, 4091)},
 			},
 			"servers": schema.SetAttribute{
 				MarkdownDescription: "Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; " +
-					"none when left out. Apply waits until Robot has connected and disconnected them, and fails for a " +
-					"server Robot failed to connect, which the next plan connects again.",
+					"none when left out, so an imported vSwitch loses its servers unless they are listed. A server " +
+					"not delivered yet fails the plan. Apply waits until Robot has connected and disconnected them, " +
+					"and fails for a server Robot failed to connect: after an update the next plan connects it again, " +
+					"after create the vSwitch is tainted and the next apply replaces it.",
 				ElementType: types.Int64Type,
 				Optional:    true,
 				Computed:    true,

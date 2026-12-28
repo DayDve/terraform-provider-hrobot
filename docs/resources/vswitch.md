@@ -3,12 +3,12 @@
 page_title: "hrobot_vswitch Resource - hrobot"
 subcategory: ""
 description: |-
-  A vSwitch: a VLAN between dedicated servers, and with Hetzner Cloud networks. Destroying cancels it at once. Import with the vSwitch ID.
+  A vSwitch: a VLAN between dedicated servers, and with Hetzner Cloud networks. Destroying cancels it at once; one cancelled at a later date in Robot just leaves the state, with a warning. Import with the vSwitch ID.
 ---
 
 # hrobot_vswitch (Resource)
 
-A vSwitch: a VLAN between dedicated servers, and with Hetzner Cloud networks. Destroying cancels it at once. Import with the vSwitch ID.
+A vSwitch: a VLAN between dedicated servers, and with Hetzner Cloud networks. Destroying cancels it at once; one cancelled at a later date in Robot just leaves the state, with a warning. Import with the vSwitch ID.
 
 ## Example Usage
 
@@ -35,19 +35,19 @@ resource "hcloud_network_subnet" "robot" {
 ### Required
 
 - `name` (String) Name of the vSwitch. Robot does not keep names unique.
-- `vlan` (Number) VLAN ID, 4000 to 4091. A server cannot be in two vSwitches with the same VLAN. Changed in place: the servers lose each other until their VLAN interfaces are reconfigured.
+- `vlan` (Number) VLAN ID, 4000 to 4091. A server cannot be in two vSwitches with the same VLAN. Changed in place: the servers cannot reach each other over the vSwitch until their VLAN interfaces are reconfigured.
 
 ### Optional
 
-- `servers` (Set of Number) Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; none when left out. Apply waits until Robot has connected and disconnected them, and fails for a server Robot failed to connect, which the next plan connects again.
+- `servers` (Set of Number) Numbers of the servers to connect, e.g. `[hrobot_server.app.server_number]`; none when left out, so an imported vSwitch loses its servers unless they are listed. A server not delivered yet fails the plan. Apply waits until Robot has connected and disconnected them, and fails for a server Robot failed to connect: after an update the next plan connects it again, after create the vSwitch is tainted and the next apply replaces it.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
 - `cancelled` (Boolean) Whether the vSwitch is cancelled at a later date.
-- `cloud_networks` (List of Object) Hetzner Cloud networks coupled to the vSwitch (in the Hetzner Console or with the `hcloud` provider): `id`, and `ip`, `mask` and `gateway` of the subnet. (see [below for nested schema](#nestedatt--cloud_networks))
+- `cloud_networks` (List of Object) Hetzner Cloud networks coupled to the vSwitch (in the Hetzner Console or with the `hcloud` provider): `id` of the network, and `ip`, `mask` (the prefix length) and `gateway` of its subnet for the vSwitch. (see [below for nested schema](#nestedatt--cloud_networks))
 - `id` (Number) ID of the vSwitch.
-- `subnets` (List of Object) Subnets ordered for the vSwitch: `ip`, `mask` (prefix length) and `gateway`. (see [below for nested schema](#nestedatt--subnets))
+- `subnets` (List of Object) Subnets ordered for the vSwitch: `ip`, `mask` (the prefix length, e.g. 24) and `gateway`. (see [below for nested schema](#nestedatt--subnets))
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

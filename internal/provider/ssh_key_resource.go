@@ -50,15 +50,17 @@ func (r *sshKeyResource) Metadata(_ context.Context, req resource.MetadataReques
 func (r *sshKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "An SSH public key stored in Robot. Keys are used for OS installations " +
-			"and the rescue system. Import with the fingerprint as the ID.",
+			"and the rescue system. Creating fails for a key Robot already has, which is to be imported. Import " +
+			"with the fingerprint as the ID.",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
-				MarkdownDescription: "Name of the key in Robot.",
+				MarkdownDescription: "Name of the key in Robot, changed in place. Robot does not keep names unique.",
 				Required:            true,
 			},
 			"public_key": schema.StringAttribute{
-				MarkdownDescription: "Public key in OpenSSH format, e.g. `file(\"~/.ssh/id_ed25519.pub\")`. " +
-					"The comment and whitespace are ignored; a different key replaces the resource.",
+				MarkdownDescription: "One public key in OpenSSH format, without `authorized_keys` options, e.g. " +
+					"`file(\"~/.ssh/id_ed25519.pub\")`. The comment and whitespace are ignored, and Robot stores " +
+					"no comment; a different key replaces the resource.",
 				Required:   true,
 				Validators: []validator.String{publicKeyValidator{}},
 			},

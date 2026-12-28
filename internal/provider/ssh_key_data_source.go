@@ -36,14 +36,19 @@ func (d *sshKeyDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 // sshKeyDataSourceAttributes describes a key in data sources. With lookup, the key is
 // looked up by the fingerprint or the name given in the configuration.
 func sshKeyDataSourceAttributes(lookup bool) map[string]schema.Attribute {
+	fingerprint, name := "MD5 fingerprint of the key.", "Name of the key in Robot."
+	if lookup {
+		fingerprint += " Set it or `name`."
+		name += " Set it or `fingerprint`; looking a key up by name requires the name to be unique."
+	}
 	return map[string]schema.Attribute{
 		"fingerprint": schema.StringAttribute{
-			MarkdownDescription: "MD5 fingerprint of the key.",
+			MarkdownDescription: fingerprint,
 			Optional:            lookup,
 			Computed:            true,
 		},
 		"name": schema.StringAttribute{
-			MarkdownDescription: "Name of the key in Robot. Looking a key up by name requires the name to be unique.",
+			MarkdownDescription: name,
 			Optional:            lookup,
 			Computed:            true,
 		},

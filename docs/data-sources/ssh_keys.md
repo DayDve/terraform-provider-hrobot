@@ -33,5 +33,5 @@ output "fingerprints" {
 Read-Only:
 
 - `fingerprint` (String) MD5 fingerprint of the key.
-- `name` (String) Name of the key in Robot. Looking a key up by name requires the name to be unique.
+- `name` (String) Name of the key in Robot.
 - `public_key` (String) Public key in OpenSSH format.

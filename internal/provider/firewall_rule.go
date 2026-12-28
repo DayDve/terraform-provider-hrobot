@@ -52,7 +52,8 @@ func firewallRuleAttributes() map[string]schema.Attribute {
 		p, ok := parsePrefix(s)
 		return ok && p.Addr().Is4()
 	}})
-	port := optional("Port, range or comma-separated list of them, e.g. `32768-65535`.",
+	port := optional("Port, range or comma-separated list of them, e.g. `32768-65535`; needs `protocol` to be "+
+		"`tcp`, `udp` or left out.",
 		stringvalidator.RegexMatches(portsPattern, "must be ports or port ranges, e.g. 22 or 32768-65535"))
 	return map[string]schema.Attribute{
 		"name":       optional("Name of the rule.", stringvalidator.LengthAtLeast(1)),
