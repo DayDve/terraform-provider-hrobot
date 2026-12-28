@@ -150,7 +150,7 @@ func installs(plan, state *managedServer) bool {
 // allows it, and are ignored with a warning otherwise. An outstanding installation is
 // planned without a switch: it completes the order.
 func (r *serverResource) planBoot(ctx context.Context, plan, config, state *managedServer, outstanding bool, diags *diag.Diagnostics) {
-	reinstall := envAllowReinstall
+	reinstall := envAllowReinstall // the switch an installation needs: none to complete an order
 	if outstanding && !state.pending() {
 		state, reinstall = delivered(state), ""
 	}
@@ -182,12 +182,12 @@ func (r *serverResource) planBoot(ctx context.Context, plan, config, state *mana
 	case install && config.Boot.ValueString() == bootRescue:
 		diags.AddAttributeError(path.Root("boot"), "Installation into the rescue system",
 			"An installation boots the image it installs: set boot to normal, or leave it out, and boot the rescue system in a later apply.")
-	case install && reinstall == "":
-		diags.AddWarning("Installation outstanding", fmt.Sprintf("Server %d is still in the rescue system it was "+
-			"delivered in: this plan installs %s to complete the order, wiping the disks. If the server was installed "+
-			"otherwise meanwhile, remove dist from the configuration instead.", state.ServerNumber.ValueInt64(), plan.Dist.ValueString()))
-		fallthrough
 	case install:
+		if reinstall == "" {
+			diags.AddWarning("Installation outstanding", fmt.Sprintf("Server %d is still in the rescue system it was "+
+				"delivered in: this plan installs %s to complete the order, wiping the disks. If the server was installed "+
+				"otherwise meanwhile, remove dist from the configuration instead.", state.ServerNumber.ValueInt64(), plan.Dist.ValueString()))
+		}
 		plan.Boot = types.StringValue(bootNormal)
 		plan.HostKeyFingerprints = types.MapUnknown(types.StringType)
 		r.planAction(ctx, plan, config, state, reinstall, fmt.Sprintf("installs %s, wiping the disks", plan.Dist.ValueString()), diags)
