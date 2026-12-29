@@ -1,13 +1,9 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_VERSION=1.27.4
-ARG GOLANGCI_LINT_VERSION=v2.15.0
-ARG TERRAFORM_VERSION=1.17.2
+FROM --platform=$BUILDPLATFORM golangci/golangci-lint:v2.15.0 AS golangci-lint
+FROM --platform=$BUILDPLATFORM hashicorp/terraform:1.17.2 AS terraform
 
-FROM --platform=$BUILDPLATFORM golangci/golangci-lint:${GOLANGCI_LINT_VERSION} AS golangci-lint
-FROM --platform=$BUILDPLATFORM hashicorp/terraform:${TERRAFORM_VERSION} AS terraform
-
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS base
+FROM --platform=$BUILDPLATFORM golang:1.27.4 AS base
 WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
