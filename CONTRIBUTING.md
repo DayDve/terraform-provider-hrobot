@@ -65,6 +65,8 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke` | acceptance tests against the real API (not part of the default group) |
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke-readonly` | the same, reading only: safe for a production account |
 
+CI runs `docker buildx bake` on every push to `master` and every pull request, never `smoke`.
+
 ## Testing
 
 | Level | Runs against | When |
