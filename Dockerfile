@@ -3,7 +3,7 @@
 FROM --platform=$BUILDPLATFORM golangci/golangci-lint:v2.15.0 AS golangci-lint
 FROM --platform=$BUILDPLATFORM hashicorp/terraform:1.17.2 AS terraform
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS base
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS base
 WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
