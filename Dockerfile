@@ -19,10 +19,13 @@ RUN --mount=type=bind,from=golangci-lint,source=/usr/bin/golangci-lint,target=/u
     golangci-lint config verify && golangci-lint run
 
 FROM base AS acceptance
-# Acceptance tests run this Terraform instead of downloading one.
+# Acceptance tests run this Terraform instead of downloading one. A docker-container
+# builder, as in CI, passes its OpenTelemetry settings to RUN, and Terraform would wait
+# 10 seconds after every command to export traces to an endpoint out of reach.
 COPY --from=terraform /bin/terraform /usr/local/bin/terraform
 ENV TF_ACC_TERRAFORM_PATH=/usr/local/bin/terraform \
-    CHECKPOINT_DISABLE=1
+    CHECKPOINT_DISABLE=1 \
+    OTEL_TRACES_EXPORTER=
 
 FROM acceptance AS test
 RUN --mount=type=cache,target=/go/pkg/mod \
