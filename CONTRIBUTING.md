@@ -66,6 +66,7 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke-readonly` | the same, reading only: safe for a production account |
 
 CI runs `docker buildx bake` on every push to `master` and every pull request, never `smoke`.
+Dependabot proposes weekly updates to the workflow's actions, the Go modules and the images in the `Dockerfile`.
 
 ## Testing
 
