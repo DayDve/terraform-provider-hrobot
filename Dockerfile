@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM golangci/golangci-lint:v2.15.0 AS golangci-lint
+FROM --platform=$BUILDPLATFORM golangci/golangci-lint:v2.16.0 AS golangci-lint
 FROM --platform=$BUILDPLATFORM hashicorp/terraform:1.17.2 AS terraform
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5 AS base
