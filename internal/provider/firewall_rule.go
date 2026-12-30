@@ -50,11 +50,14 @@ func firewallRuleAttributes() map[string]schema.Attribute {
 	optional := func(description string, validators ...validator.String) schema.StringAttribute {
 		return schema.StringAttribute{MarkdownDescription: description, Optional: true, Validators: validators}
 	}
-	address := optional("IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24`; needs `ip_version = "+
-		"\"ipv4\"`.", addressValidator{"must be an IPv4 address or subnet, e.g. 203.0.113.0/24", func(s string) bool {
-		p, ok := parsePrefix(s)
-		return ok && p.Addr().Is4()
-	}})
+	address := optional("IPv4 address or subnet in CIDR notation, e.g. `203.0.113.0/24` but not `203.0.113.5/24`; "+
+		"needs `ip_version = \"ipv4\"`.", addressValidator{
+		"must be an IPv4 address or subnet with the host bits zero, e.g. 203.0.113.0/24 but not 203.0.113.5/24",
+		func(s string) bool {
+			p, ok := parsePrefix(s)
+			return ok && p.Addr().Is4() && p == p.Masked()
+		},
+	})
 	port := optional("Port, range or comma-separated list of them, e.g. `32768-65535`; needs `protocol` to be "+
 		"`tcp`, `udp` or left out.",
 		stringvalidator.RegexMatches(portsPattern, "must be ports or port ranges, e.g. 22 or 32768-65535"))

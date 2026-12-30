@@ -136,6 +136,7 @@ func TestAccFirewallRuleLimits(t *testing.T) {
 			step(`{ src_ip = "203.0.113.1", action = "accept" }`, `Address without IPv4`),
 			step(`{ ip_version = "ipv6", dst_ip = "203.0.113.1", action = "accept" }`, `Address without IPv4`),
 			step(`{ ip_version = "ipv4", src_ip = "2001:db8::1", action = "accept" }`, `Invalid address`),
+			step(`{ ip_version = "ipv4", dst_ip = "203.0.113.5/24", action = "accept" }`, `host\s+bits`),
 			step(`{ protocol = "tcp", action = "accept" }`, `Protocol without IP version`),
 			step(`{ ip_version = "ipv6", protocol = "icmp", action = "discard" }`, `ICMPv6 not filtered`),
 			step(`{ ip_version = "ipv4", protocol = "udp", tcp_flags = "syn", action = "accept" }`, `TCP flags without TCP`),
