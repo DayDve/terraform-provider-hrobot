@@ -60,27 +60,25 @@ func (s *servers) registerFirewalls(mux *http.ServeMux) {
 		if fw := srv.firewall(); fw.pending > 0 {
 			fw.pending--
 		}
-		writeFirewall(w, srv)
+		writeFirewall(w, http.StatusOK, srv)
 	}))
-	mux.HandleFunc("POST /firewall/{number}", s.firewallWrite(func(r *http.Request, fw *Firewall) {
-		*fw = Firewall{
-			Status:          r.PostFormValue("status"),
-			FilterIPv6:      formTrue(r, "filter_ipv6"),
-			HetznerServices: formTrue(r, "whitelist_hos"),
-			Input:           formRules(r, "input"),
-			Output:          formRules(r, "output"),
-		}
+	mux.HandleFunc("POST /firewall/{number}", s.firewallWrite(http.StatusAccepted, func(r *http.Request, fw *Firewall) {
+		fw.Status = r.PostFormValue("status")
+		fw.FilterIPv6 = formTrue(r, "filter_ipv6")
+		fw.HetznerServices = formTrue(r, "whitelist_hos")
+		fw.Input = formRules(r, "input", fw.Input)
+		fw.Output = formRules(r, "output", fw.Output)
 	}))
 	// What status Robot leaves is not documented: the fake keeps it, the worse case, as an
 	// active firewall without rules discards everything.
-	mux.HandleFunc("DELETE /firewall/{number}", s.firewallWrite(func(_ *http.Request, fw *Firewall) {
+	mux.HandleFunc("DELETE /firewall/{number}", s.firewallWrite(http.StatusOK, func(_ *http.Request, fw *Firewall) {
 		*fw = Firewall{Status: fw.Status, HetznerServices: fw.HetznerServices}
 	}))
 }
 
-// firewallWrite changes the firewall of the server of the request, which is in process
-// until a later request; a write meanwhile is refused.
-func (s *servers) firewallWrite(change func(*http.Request, *Firewall)) http.HandlerFunc {
+// firewallWrite changes the firewall of the server of the request and answers with code. The
+// firewall is in process until a later request; a write meanwhile is refused.
+func (s *servers) firewallWrite(code int, change func(*http.Request, *Firewall)) http.HandlerFunc {
 	return s.serveRequest(func(w http.ResponseWriter, r *http.Request, srv *Server) {
 		fw := srv.firewall()
 		if fw.pending > 0 {
@@ -91,12 +89,13 @@ func (s *servers) firewallWrite(change func(*http.Request, *Firewall)) http.Hand
 		}
 		change(r, fw)
 		fw.pending = s.deliveryAfter
-		writeFirewall(w, srv)
+		writeFirewall(w, code, srv)
 	})
 }
 
-// formRules reads the rules of a direction from rules[direction][i][field].
-func formRules(r *http.Request, direction string) []FirewallRule {
+// formRules reads the rules of a direction from rules[direction][i][field]. Without any, it
+// keeps the rules unless an empty rules[direction] clears them.
+func formRules(r *http.Request, direction string, kept []FirewallRule) []FirewallRule {
 	var rules []FirewallRule
 	for i := 0; ; i++ {
 		field := func(name string) string {
@@ -104,7 +103,7 @@ func formRules(r *http.Request, direction string) []FirewallRule {
 		}
 		action := field("action") // required, checked by the validator
 		if action == "" {
-			return rules
+			break
 		}
 		rules = append(rules, FirewallRule{
 			Name: field("name"), IPVersion: field("ip_version"), SrcIP: field("src_ip"), DstIP: field("dst_ip"),
@@ -112,11 +111,15 @@ func formRules(r *http.Request, direction string) []FirewallRule {
 			TCPFlags: field("tcp_flags"), Action: action,
 		})
 	}
+	if _, cleared := r.PostForm["rules["+direction+"]"]; rules == nil && !cleared {
+		return kept
+	}
+	return rules
 }
 
 // writeFirewall answers with the firewall of a server; without rules, as the docs show a
 // cleared one, with no lists.
-func writeFirewall(w http.ResponseWriter, srv *Server) {
+func writeFirewall(w http.ResponseWriter, code int, srv *Server) {
 	fw := srv.firewall()
 	answer := &firewallAnswer{
 		ServerIP: srv.IPv4, ServerNumber: srv.Number, Status: fw.Status, FilterIPv6: fw.FilterIPv6,
@@ -128,7 +131,7 @@ func writeFirewall(w http.ResponseWriter, srv *Server) {
 	if len(fw.Input)+len(fw.Output) > 0 {
 		answer.Rules["input"], answer.Rules["output"] = orEmpty(fw.Input), orEmpty(fw.Output)
 	}
-	api.WriteJSON(w, http.StatusOK, envelope("firewall", answer))
+	api.WriteJSON(w, code, envelope("firewall", answer))
 }
 
 type firewallAnswer struct {

@@ -639,7 +639,9 @@ paths:
       summary: Apply a firewall configuration
       description: >-
         The firewall is in process for 20 to 30 seconds; a write meanwhile is a 409
-        FIREWALL_IN_PROCESS. template_id is not described: the client does not send it.
+        FIREWALL_IN_PROCESS. Robot keeps the rules of a direction left out; an empty
+        rules[input]= or rules[output]= clears them. template_id is not described: the
+        client does not send it.
       requestBody:
         required: true
         content:
@@ -664,7 +666,7 @@ paths:
                     output:
                       $ref: "#/components/schemas/FirewallRequestRules"
       responses:
-        "200":
+        "202":
           $ref: "#/components/responses/Firewall"
         default:
           description: >-
