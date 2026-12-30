@@ -170,7 +170,7 @@ func firewallRulesFromAPI(rules []client.FirewallRule, prior []firewallRule) []f
 func sameSubnet(read, prior types.String) types.String {
 	a, okA := parsePrefix(read.ValueString())
 	b, okB := parsePrefix(prior.ValueString())
-	if okA && okB && a.Masked() == b.Masked() {
+	if okA && okB && a == b {
 		return prior
 	}
 	return read
