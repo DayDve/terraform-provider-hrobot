@@ -45,6 +45,25 @@ target "smoke-readonly" {
   args     = { HROBOT_TEST_READONLY = "1" }
 }
 
+# Archives, SHA256SUMS and its signature in ./dist for the tag at HEAD:
+#   GPG_PRIVATE_KEY=... GPG_PASSPHRASE=... docker buildx bake release
+target "release" {
+  target          = "release"
+  contexts        = { git = ".git" }
+  no-cache-filter = ["dist"]
+  secret = [
+    "id=GPG_PRIVATE_KEY,env=GPG_PRIVATE_KEY",
+    "id=GPG_PASSPHRASE,env=GPG_PASSPHRASE",
+  ]
+  output = ["type=local,dest=dist"]
+}
+
+# The same archives unsigned, for any commit: to check them before tagging.
+target "release-snapshot" {
+  inherits = ["release"]
+  secret   = []
+}
+
 target "build" {
   target = "binary"
   args   = { VERSION = VERSION }

@@ -2,6 +2,7 @@
 
 FROM --platform=$BUILDPLATFORM golangci/golangci-lint:v2.16.0 AS golangci-lint
 FROM --platform=$BUILDPLATFORM hashicorp/terraform:1.17.3 AS terraform
+FROM --platform=$BUILDPLATFORM goreleaser/goreleaser:v2.20.7 AS goreleaser
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5 AS base
 WORKDIR /src
@@ -66,3 +67,26 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM scratch AS binary
 COPY --from=build /out/ /
+
+# Release archives for the registries. GoReleaser reads the version from the Git tag, so
+# the repository comes in as the named context git; the other stages never see it.
+# Without the key secret the archives are an unsigned snapshot.
+FROM base AS dist
+RUN --mount=type=bind,from=goreleaser,source=/usr/bin/goreleaser,target=/usr/bin/goreleaser \
+    --mount=type=bind,from=git,target=/src/.git,rw \
+    --mount=type=secret,id=GPG_PRIVATE_KEY,env=GPG_PRIVATE_KEY \
+    --mount=type=secret,id=GPG_PASSPHRASE \
+    --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    git config --global safe.directory /src && \
+    if [ -n "$GPG_PRIVATE_KEY" ]; then \
+      echo "$GPG_PRIVATE_KEY" | gpg --batch --import && \
+      goreleaser release --clean --skip=publish; \
+    else \
+      goreleaser release --clean --skip=publish,sign --snapshot; \
+    fi && \
+    version=$(sed -E 's/.*"version":"([^"]+)".*/\1/' dist/metadata.json) && \
+    cp terraform-registry-manifest.json "dist/terraform-provider-hrobot_${version}_manifest.json"
+
+FROM scratch AS release
+COPY --from=dist /src/dist/*.zip /src/dist/*_SHA256SUMS* /src/dist/*_manifest.json /

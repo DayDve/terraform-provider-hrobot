@@ -1,0 +1,41 @@
+# Release archives in the layout the Terraform and OpenTofu registries expect.
+# Run through docker buildx bake release (or release-snapshot), never directly.
+version: 2
+project_name: terraform-provider-hrobot
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows, freebsd]
+    goarch: [amd64, arm64]
+    binary: "{{ .ProjectName }}_v{{ .Version }}"
+
+archives:
+  - formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  algorithm: sha256
+  extra_files:
+    - glob: terraform-registry-manifest.json
+      name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
+
+# A binary signature of the checksums; the key is the only one in the keyring.
+signs:
+  - artifacts: checksum
+    args:
+      - --batch
+      - --pinentry-mode=loopback
+      - --passphrase-file=/run/secrets/GPG_PASSPHRASE
+      - --output=${signature}
+      - --detach-sign
+      - ${artifact}
+
+changelog:
+  disable: true

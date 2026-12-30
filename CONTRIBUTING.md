@@ -62,6 +62,7 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | `docker buildx bake test` | `go test -race ./...` |
 | `docker buildx bake build` | binary for the local platform in `./bin` |
 | `docker buildx bake docs` | regenerate `docs/` from the schema and `examples/` |
+| `docker buildx bake release-snapshot` | unsigned release archives in `./dist`, to check them before tagging |
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke` | acceptance tests against the real API (not part of the default group) |
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke-readonly` | the same, reading only: safe for a production account |
 
