@@ -1,7 +1,8 @@
 terraform {
   required_providers {
     hrobot = {
-      source = "daydve/hrobot"
+      source  = "daydve/hrobot"
+      version = "~> 0.1"
     }
   }
 }

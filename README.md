@@ -4,7 +4,7 @@ Terraform / OpenTofu provider for the [Hetzner Robot webservice](https://robot.h
 dedicated servers, SSH keys, vSwitches, firewalls and reverse DNS. It does what the Robot web
 interface does, through the API only: Terraform never connects to the servers it manages.
 
-> **Status:** early development, not published yet.
+> **Status:** 0.x: the schema may still change between minor versions.
 
 | Resource | Data sources |
 |---|---|
@@ -19,7 +19,8 @@ interface does, through the API only: Terraform never connects to the servers it
 terraform {
   required_providers {
     hrobot = {
-      source = "daydve/hrobot"
+      source  = "daydve/hrobot"
+      version = "~> 0.1"
     }
   }
 }
@@ -35,9 +36,9 @@ provider "hrobot" {
 }
 ```
 
-Anything that costs money or destroys data needs an explicit environment variable, such as
-`HROBOT_ALLOW_SERVER_ORDER=true`; without it the plan fails. See
-[Safety switches](DESIGN.md#safety-switches) and the generated docs in [docs/](docs/).
+The provider signs in as a Robot webservice user, and anything that costs money or destroys
+data needs an explicit environment variable, such as `HROBOT_ALLOW_SERVER_ORDER=true`. See
+the [provider docs](docs/index.md) for both, and [docs/](docs/) for every resource.
 
 - Design and decisions: [DESIGN.md](DESIGN.md)
 - How we work: [CONTRIBUTING.md](CONTRIBUTING.md)

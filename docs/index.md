@@ -22,7 +22,8 @@ Settings → Web Service Settings → Ordering.
 terraform {
   required_providers {
     hrobot = {
-      source = "daydve/hrobot"
+      source  = "daydve/hrobot"
+      version = "~> 0.1"
     }
   }
 }
@@ -49,12 +50,13 @@ state has a value to keep.
 |---|---|---|
 | `HROBOT_ALLOW_SERVER_ORDER` | ordering a server: create and replace | costs money |
 | `HROBOT_ALLOW_SERVER_CANCEL` | cancelling a server: destroy and replace | the server is gone |
-| `HROBOT_ALLOW_SERVER_REINSTALL` | installing `dist` on a delivered server, a new one or again by `install_count`, apart from the installation that completes an order | wipes the disks |
+| `HROBOT_ALLOW_SERVER_REINSTALL` | installing a new `dist` on a delivered server, or the same again by `install_count`, apart from the installation that completes an order | wipes the disks |
 | `HROBOT_ALLOW_SERVER_RESET` | changing `boot`, which resets the server | interrupts the server |
 | `HROBOT_ALLOW_IP_CANCEL` | removing `primary_ipv4` from `addons`, which cancels the address | the address is gone |
 
 Reads, import and other changes need no switch. To stop managing a server without cancelling
-it, remove it from the configuration with a `removed` block:
+it, remove it from the configuration with a `removed` block (Terraform and OpenTofu 1.7+),
+or run `terraform state rm`:
 
 ```terraform
 removed {
