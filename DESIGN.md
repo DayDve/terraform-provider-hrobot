@@ -70,7 +70,8 @@ the docs differ from reality — consult it when writing the spec.
   a `POST` keeps the rules of a direction it leaves out, and an empty `rules[input]=` or
   `rules[output]=` clears them. An address comes back as `1.2.3.4/32`; a subnet with host bits
   (`203.0.113.5/24`) is a `400 INVALID_INPUT`. Port ranges and lists (`1000-2000`, `80,443`)
-  and flags (`syn&ack`) come back as sent.
+  and flags (`syn&ack`) come back as sent. An active firewall without outgoing rules discards
+  every outgoing packet, answers included: the server answered neither ping nor TCP.
 - Reverse DNS, checked on the same account (2026-12-07): every main IPv4 address has an entry,
   most with the PTR Hetzner sets up, `static.D.C.B.A.clients.your-server.de` (the address
   reversed), some with an older form joining the octets by dashes (their order not checked);
