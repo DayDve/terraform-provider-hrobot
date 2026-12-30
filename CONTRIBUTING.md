@@ -86,3 +86,12 @@ set (`smoke-readonly`), real API runs skip the scenarios that write, and the pro
 on any request other than `GET` without passing it on.
 
 Never run tests with wrong credentials against the real API: three failed logins block the IP for 10 minutes.
+
+## Releasing
+
+1. Check the archives of `master`: `docker buildx bake release-snapshot`.
+2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The release workflow runs the checks again, builds the archives signed with the key in the
+secrets `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` and publishes the GitHub release, which the
+Terraform and OpenTofu registries pick up. Never change or delete a published release.

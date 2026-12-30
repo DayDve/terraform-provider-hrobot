@@ -66,6 +66,7 @@ target "release" {
 # The same archives unsigned, for any commit: to check them before tagging.
 target "release-snapshot" {
   inherits = ["release"]
+  args     = { SNAPSHOT = "1" }
   secret   = []
 }
 
