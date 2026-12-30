@@ -47,7 +47,7 @@ the docs differ from reality — consult it when writing the spec.
   Exception: vSwitch endpoints return bare objects, and updating a vSwitch returns nothing.
 - **An empty list is a `404`**, e.g. `GET /server` → `SERVER_NOT_FOUND "No server found"`,
   `GET /key` → `NOT_FOUND "No keys found"`; only `GET /vswitch` answers `[]`.
-- Success: `200`, `201` on create.
+- Success: `200`, `201` on create, `202` on applying a firewall configuration.
 - Errors: `{"error": {"status", "code", "message"}}`; `400 INVALID_INPUT` adds `missing` / `invalid`.
 - **Rate limit → `403 RATE_LIMIT_EXCEEDED`** with `max_requests` and `interval` (not `429`;
   the docs say `max_request`).
@@ -64,10 +64,13 @@ the docs differ from reality — consult it when writing the spec.
 - Servers are addressed by **server number**; addressing by IP is deprecated.
 - Firewalls, checked on an account with 91 servers (2026-12-07): every one was active, with
   `whitelist_hos`, without `filter_ipv6`, and with rules named `Allow all` that accept anything
-  (two incoming, one outgoing): what Robot sets up, as the account has no templates. How Robot
-  echoes addresses and ports of rules (`1.2.3.4` or `1.2.3.4/32`), and whether a `POST` without
-  rules of a direction clears them, is not known: no server of either account has such rules,
-  and the test account has no servers. According to the docs, `DELETE` answers with `rules: {}`.
+  (two incoming, one outgoing): what Robot sets up, as the account has no templates. According
+  to the docs, `DELETE` answers with `rules: {}`.
+- Firewall writes, checked on one server (2026-12-30), its configuration restored afterwards:
+  a `POST` keeps the rules of a direction it leaves out, and an empty `rules[input]=` or
+  `rules[output]=` clears them. An address comes back as `1.2.3.4/32`; a subnet with host bits
+  (`203.0.113.5/24`) is a `400 INVALID_INPUT`. Port ranges and lists (`1000-2000`, `80,443`)
+  and flags (`syn&ack`) come back as sent.
 - Reverse DNS, checked on the same account (2026-12-07): every main IPv4 address has an entry,
   most with the PTR Hetzner sets up, `static.D.C.B.A.clients.your-server.de` (the address
   reversed), some with an older form joining the octets by dashes (their order not checked);
@@ -563,10 +566,11 @@ resource "hrobot_firewall" "app" {
   direction; only `action` is required.
 - The plan fails what Robot refuses or ignores: addresses without `ip_version = "ipv4"`, a
   protocol without `ip_version`, `icmp` for IPv6 (ICMPv6 always passes), `tcp_flags` without
-  `tcp`, ports with a protocol other than `tcp` or `udp`, malformed addresses, ports and flags.
-- Apply sends the whole configuration in one `POST`, then polls `GET /firewall/{n}` until the
-  status is no longer `in process`, within the timeout; `FIREWALL_IN_PROCESS` is repeated as
-  for vSwitches. Once Robot accepts the configuration, the state takes the plan, also when
+  `tcp`, ports with a protocol other than `tcp` or `udp`, subnets with host bits, malformed
+  addresses, ports and flags.
+- Apply sends the whole configuration in one `POST`, a direction without rules as an empty
+  `rules[direction]=`, then polls `GET /firewall/{n}` until the status is no longer
+  `in process`, within the timeout; `FIREWALL_IN_PROCESS` is repeated as for vSwitches. Once Robot accepts the configuration, the state takes the plan, also when
   waiting fails: Robot applies it anyway (a create is then tainted). How Robot echoes
   addresses and ports is left to the next read. Reads, too, wait out a change in process.
 - Create replaces a configuration that filters nothing: only rules that accept anything (or no
