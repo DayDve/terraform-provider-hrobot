@@ -57,9 +57,10 @@ Everything runs in Docker; only Docker with buildx is required locally.
 
 | Command | Does |
 |---|---|
-| `docker buildx bake` | lint, check `docs/`, test and build `./bin/terraform-provider-hrobot` |
+| `docker buildx bake` | lint, check `docs/`, test with Terraform and OpenTofu, build `./bin/terraform-provider-hrobot` |
 | `docker buildx bake lint` | `golangci-lint` (formatting included) |
 | `docker buildx bake test` | `go test -race ./...` |
+| `docker buildx bake test-tofu` | the acceptance tests against the fake with OpenTofu |
 | `docker buildx bake build` | binary for the local platform in `./bin` |
 | `docker buildx bake docs` | regenerate `docs/` from the schema and `examples/` |
 | `docker buildx bake release-snapshot` | unsigned release archives in `./dist`, to check them before tagging |

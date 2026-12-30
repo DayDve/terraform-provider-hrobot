@@ -2,6 +2,7 @@
 
 FROM --platform=$BUILDPLATFORM golangci/golangci-lint:v2.16.0 AS golangci-lint
 FROM --platform=$BUILDPLATFORM hashicorp/terraform:1.17.3 AS terraform
+FROM --platform=$BUILDPLATFORM ghcr.io/opentofu/opentofu:1.13.14-minimal AS opentofu
 FROM --platform=$BUILDPLATFORM goreleaser/goreleaser:v2.20.7 AS goreleaser
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5 AS base
@@ -32,6 +33,15 @@ FROM acceptance AS test
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=1 go test -race ./...
+
+# The acceptance tests again, with OpenTofu in place of Terraform.
+FROM acceptance AS test-tofu
+COPY --from=opentofu /usr/local/bin/tofu /usr/local/bin/tofu
+ENV TF_ACC_TERRAFORM_PATH=/usr/local/bin/tofu \
+    TF_ACC_PROVIDER_HOST=registry.opentofu.org
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go test ./internal/provider
 
 # Acceptance tests against the real API. The credentials are build secrets and never
 # end up in a layer; -count=1 because they are not part of the test cache key.
