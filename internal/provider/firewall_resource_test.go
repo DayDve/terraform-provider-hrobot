@@ -53,6 +53,10 @@ func TestAccFirewall(t *testing.T) {
 					expectFirewall(tfjsonpath.New("input").AtSliceIndex(1).AtMapKey("src_ip"), knownvalue.Null()),
 				},
 			},
+			{ // clears the outgoing rules
+				Config:            firewallConfig(provider, `input = [{ name = "ssh", ip_version = "ipv4", protocol = "tcp", dst_port = "22", action = "accept" }]`),
+				ConfigStateChecks: []statecheck.StateCheck{expectFirewall(tfjsonpath.New("output"), knownvalue.ListSizeExact(0))},
+			},
 			{
 				Config:            firewallConfig(provider, `status = "disabled"`),
 				ConfigPlanChecks:  resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(firewallAddr, plancheck.ResourceActionUpdate)}},

@@ -15,7 +15,12 @@ import (
 // newClient returns a client of a new fake, polling without delay.
 func newClient(t *testing.T, opts ...Option) *client.Client {
 	t.Helper()
-	return client.New(client.Config{Endpoint: Start(t, opts...), Username: Username, Password: Password, PollInterval: time.Millisecond})
+	return clientOf(Start(t, opts...))
+}
+
+// clientOf returns a client of the fake at endpoint, polling without delay.
+func clientOf(endpoint string) *client.Client {
+	return client.New(client.Config{Endpoint: endpoint, Username: Username, Password: Password, PollInterval: time.Millisecond})
 }
 
 // serveFake sends a GET request to a fake built from the real spec.
