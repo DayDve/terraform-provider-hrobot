@@ -135,6 +135,9 @@ func shape(v any, s *openapi3.Schema) (any, error) {
 }
 
 func shapeArray(v any, items *openapi3.SchemaRef) (any, error) {
+	if v == "" { // key= is an empty array, as Robot reads rules[output]=
+		return []any{}, nil
+	}
 	m, ok := v.(map[string]any)
 	if !ok { // a plain value, e.g. key=a instead of key[]=a: left for the schema to refuse
 		return v, nil

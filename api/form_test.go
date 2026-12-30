@@ -63,6 +63,11 @@ func TestDecodeForm(t *testing.T) {
 			want: map[string]any{"authorized_key": []any{"a", "b"}},
 		},
 		{
+			name: "empty array",
+			form: "authorized_key=",
+			want: map[string]any{"authorized_key": []any{}},
+		},
+		{
 			name: "array given as a plain key, left for the schema to refuse",
 			form: "authorized_key=a",
 			want: map[string]any{"authorized_key": "a"},
