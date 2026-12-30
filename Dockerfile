@@ -81,24 +81,28 @@ COPY --from=build /out/ /
 # Release archives for the registries. GoReleaser reads the version from the Git tag, so
 # the repository comes in as the named context git; the other stages never see it.
 # SNAPSHOT builds unsigned archives of any commit; a release without the key fails.
+# The keyring lives in a tmpfs, so the key never ends up in a layer.
 FROM base AS dist
 ARG SNAPSHOT=
 RUN --mount=type=bind,from=goreleaser,source=/usr/bin/goreleaser,target=/usr/bin/goreleaser \
     --mount=type=bind,from=git,target=/src/.git,rw \
-    --mount=type=secret,id=GPG_PRIVATE_KEY,env=GPG_PRIVATE_KEY \
+    --mount=type=secret,id=GPG_PRIVATE_KEY \
     --mount=type=secret,id=GPG_PASSPHRASE \
+    --mount=type=tmpfs,target=/root/.gnupg \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     git config --global safe.directory /src && \
     if [ -n "$SNAPSHOT" ]; then \
       goreleaser release --clean --skip=publish,sign --snapshot; \
     else \
-      [ -n "$GPG_PRIVATE_KEY" ] || { echo "GPG_PRIVATE_KEY is not set" >&2; exit 1; }; \
-      echo "$GPG_PRIVATE_KEY" | gpg --batch --import && \
+      [ -s /run/secrets/GPG_PRIVATE_KEY ] && [ -s /run/secrets/GPG_PASSPHRASE ] || \
+        { echo "GPG_PRIVATE_KEY and GPG_PASSPHRASE must be set" >&2; exit 1; }; \
+      chmod 700 /root/.gnupg && \
+      gpg --batch --quiet --import /run/secrets/GPG_PRIVATE_KEY && \
       goreleaser release --clean --skip=publish; \
     fi && \
-    version=$(sed -E 's/.*"version":"([^"]+)".*/\1/' dist/metadata.json) && \
-    cp terraform-registry-manifest.json "dist/terraform-provider-hrobot_${version}_manifest.json"
+    set -- dist/*_SHA256SUMS && \
+    cp terraform-registry-manifest.json "${1%_SHA256SUMS}_manifest.json"
 
 FROM scratch AS release
 COPY --from=dist /src/dist/*.zip /src/dist/*_SHA256SUMS* /src/dist/*_manifest.json /

@@ -63,12 +63,12 @@ Everything runs in Docker; only Docker with buildx is required locally.
 | `docker buildx bake test-tofu` | the acceptance tests against the fake with OpenTofu |
 | `docker buildx bake build` | binary for the local platform in `./bin` |
 | `docker buildx bake docs` | regenerate `docs/` from the schema and `examples/` |
-| `docker buildx bake release-snapshot` | unsigned release archives in `./dist`, to check them before tagging |
+| `docker buildx bake release-snapshot` | unsigned release archives in `./dist` (not emptied first), to check them before tagging |
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke` | acceptance tests against the real API (not part of the default group) |
 | `HROBOT_USERNAME=... HROBOT_PASSWORD=... docker buildx bake smoke-readonly` | the same, reading only: safe for a production account |
 
 CI runs `docker buildx bake` on every push to `master` and every pull request, never `smoke`.
-Dependabot proposes weekly updates to the workflow's actions, the Go modules and the images in the `Dockerfile`.
+Dependabot proposes weekly updates to the workflows' actions, the Go modules and the images in the `Dockerfile`.
 
 ## Testing
 
@@ -89,9 +89,10 @@ Never run tests with wrong credentials against the real API: three failed logins
 
 ## Releasing
 
-1. Check the archives of `master`: `docker buildx bake release-snapshot`.
+1. Check the release archives of `master`: `rm -rf dist && docker buildx bake release-snapshot`.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
 
-The release workflow runs the checks again, builds the archives signed with the key in the
-secrets `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` and publishes the GitHub release, which the
-Terraform and OpenTofu registries pick up. Never change or delete a published release.
+The release workflow runs the checks, builds the archives signed with the GPG key from the
+repository secrets `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` and publishes the GitHub release.
+The Terraform and OpenTofu registries pick it up once the repository and the public key are
+registered there. Never change or delete a published release.
