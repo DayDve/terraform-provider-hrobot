@@ -52,7 +52,7 @@ func TestFirewallRequests(t *testing.T) {
 				"status": {"active"}, "filter_ipv6": {"false"}, "whitelist_hos": {"true"},
 				"rules[input][0][name]": {"ssh"}, "rules[input][0][ip_version]": {"ipv4"},
 				"rules[input][0][src_ip]": {"203.0.113.0/24"}, "rules[input][0][dst_port]": {"22"},
-				"rules[input][0][protocol]": {"tcp"}, "rules[input][0][action]": {"accept"},
+				"rules[input][0][protocol]": {"tcp"}, "rules[input][0][action]": {"accept"}, "rules[output]": {""},
 			},
 		},
 		{

@@ -76,8 +76,12 @@ func (c *Client) WaitFirewall(ctx context.Context, number int) (Firewall, error)
 		func(fw *Firewall) bool { return fw.Status != FirewallInProcess })
 }
 
-// addRules adds rules of a direction as rules[direction][i][field], leaving out empty fields.
+// addRules adds rules of a direction as rules[direction][i][field], leaving out empty fields,
+// and no rules as an empty rules[direction]: Robot keeps the rules of a direction left out.
 func addRules(form url.Values, direction string, rules []FirewallRule) {
+	if len(rules) == 0 {
+		form.Set("rules["+direction+"]", "")
+	}
 	for i := range rules {
 		r, prefix := &rules[i], fmt.Sprintf("rules[%s][%d]", direction, i)
 		for _, f := range [...]struct{ name, value string }{
